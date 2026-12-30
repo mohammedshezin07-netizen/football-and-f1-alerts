@@ -6,6 +6,8 @@ import {
   X,
   Check,
   HelpCircle,
+  DownloadCloud,
+  WifiOff,
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
@@ -25,7 +27,16 @@ export const AppInstallAndSyncModal: React.FC<AppInstallAndSyncModalProps> = ({
   onForceLiveSync,
   lastVerifiedIST,
 }) => {
-  const { appVersion, otaCheckStatus, updateAvailable, applyUpdateNow, checkForOTAUpdateNow } = usePWAInstall();
+  const {
+    appVersion,
+    otaCheckStatus,
+    updateAvailable,
+    manualUpdateState,
+    applyUpdateNow,
+    reloadWithCacheBust,
+    checkForAppUpdateManually,
+    checkForOTAUpdateNow,
+  } = usePWAInstall();
 
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [showHowToInstallDescription, setShowHowToInstallDescription] =
@@ -232,6 +243,87 @@ export const AppInstallAndSyncModal: React.FC<AppInstallAndSyncModalProps> = ({
                   : otaCheckStatus === 'UPDATED'
                   ? 'Update Applied'
                   : 'Refresh All Sports Data Now'}
+              </span>
+            </button>
+          </div>
+
+          {/* 3. App Version & Manual "Check for Updates" Control */}
+          <div className="rounded-xl bg-[#0A0A0C] border border-[#1E2028] p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-amber-400/15 border border-amber-400/30 flex items-center justify-center shrink-0">
+                  {manualUpdateState === 'OFFLINE' ? (
+                    <WifiOff className="w-3.5 h-3.5 text-amber-400" />
+                  ) : manualUpdateState === 'UP_TO_DATE' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <DownloadCloud
+                      className={`w-3.5 h-3.5 text-amber-400 ${
+                        manualUpdateState === 'CHECKING' || manualUpdateState === 'APPLYING'
+                          ? 'animate-pulse'
+                          : ''
+                      }`}
+                    />
+                  )}
+                </div>
+                <span className="font-bold text-[#F8FAFC] truncate">
+                  App Updates
+                </span>
+              </div>
+              <span
+                data-testid="app-version-badge"
+                className="px-2 py-0.5 rounded-md bg-[#181A20] border border-[#1E2028] text-[10px] font-mono font-bold text-[#8E95A5] tabular-nums shrink-0"
+              >
+                v{appVersion}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                manualUpdateState === 'NO_SW'
+                  ? void reloadWithCacheBust()
+                  : void checkForAppUpdateManually()
+              }
+              disabled={
+                manualUpdateState === 'CHECKING' || manualUpdateState === 'APPLYING'
+              }
+              data-testid="manual-check-for-updates-btn"
+              className={`w-full py-2.5 px-3 rounded-xl border font-bold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
+                manualUpdateState === 'APPLYING'
+                  ? 'bg-emerald-500 text-[#0A0A0C] border-emerald-400'
+                  : manualUpdateState === 'UP_TO_DATE'
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                  : manualUpdateState === 'OFFLINE'
+                  ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                  : 'bg-[#181A20] hover:bg-[#1E2028] border-[#1E2028] text-[#F8FAFC]'
+              }`}
+            >
+              {manualUpdateState === 'OFFLINE' ? (
+                <WifiOff className="w-3.5 h-3.5 shrink-0" />
+              ) : manualUpdateState === 'UP_TO_DATE' ? (
+                <Check className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <RefreshCw
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    manualUpdateState === 'CHECKING' || manualUpdateState === 'APPLYING'
+                      ? 'animate-spin'
+                      : ''
+                  }`}
+                />
+              )}
+              <span>
+                {manualUpdateState === 'CHECKING'
+                  ? 'Checking for updates...'
+                  : manualUpdateState === 'APPLYING'
+                  ? 'Update found! Applying...'
+                  : manualUpdateState === 'UP_TO_DATE'
+                  ? `You're on the latest version (v${appVersion})`
+                  : manualUpdateState === 'OFFLINE'
+                  ? 'Offline — connect to check for updates'
+                  : manualUpdateState === 'NO_SW'
+                  ? 'Reload Latest Build (Clear Cache)'
+                  : 'Check for Updates'}
               </span>
             </button>
           </div>

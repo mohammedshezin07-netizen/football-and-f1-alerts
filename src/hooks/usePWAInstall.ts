@@ -1,6 +1,15 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import packageJson from '../../package.json';
 
-export const APP_VERSION = '2.0.0';
+export const APP_VERSION = packageJson.version;
+
+export type ManualUpdateCheckState =
+  | 'IDLE'
+  | 'CHECKING'
+  | 'APPLYING'
+  | 'UP_TO_DATE'
+  | 'OFFLINE'
+  | 'NO_SW';
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -11,6 +20,12 @@ interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
 }
 
+async function clearAllOutdatedCaches(): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  const keys = await caches.keys();
+  await Promise.all(keys.map((k) => caches.delete(k)));
+}
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
@@ -18,6 +33,18 @@ export function usePWAInstall() {
   const [otaCheckStatus, setOtaCheckStatus] = useState<'IDLE' | 'CHECKING' | 'UP_TO_DATE' | 'UPDATED'>('IDLE');
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [waitingRegistration, setWaitingRegistration] = useState<ServiceWorkerRegistration | null>(null);
+  const [manualUpdateState, setManualUpdateState] = useState<ManualUpdateCheckState>('IDLE');
+  const resetTimerRef = useRef<number | null>(null);
+
+  const scheduleResetToIdle = useCallback((delayMs = 3000) => {
+    if (resetTimerRef.current !== null) {
+      window.clearTimeout(resetTimerRef.current);
+    }
+    resetTimerRef.current = window.setTimeout(() => {
+      setManualUpdateState('IDLE');
+      resetTimerRef.current = null;
+    }, delayMs);
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -60,6 +87,9 @@ export function usePWAInstall() {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
       window.removeEventListener('apex-sw-update-ready', handleUpdateReady);
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+      }
     };
   }, []);
 
@@ -77,11 +107,9 @@ export function usePWAInstall() {
 
   const applyUpdateNow = useCallback(async () => {
     setOtaCheckStatus('CHECKING');
+    setManualUpdateState('APPLYING');
     try {
-      if (typeof caches !== 'undefined') {
-        const keys = await caches.keys();
-        await Promise.all(keys.map((k) => caches.delete(k)));
-      }
+      await clearAllOutdatedCaches();
       if (waitingRegistration?.waiting) {
         waitingRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
         return;
@@ -99,6 +127,102 @@ export function usePWAInstall() {
     }
     window.location.reload();
   }, [waitingRegistration]);
+
+  const reloadWithCacheBust = useCallback(async () => {
+    try {
+      await clearAllOutdatedCaches();
+    } catch {
+      // Ignore cache clear failure
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('v', `${APP_VERSION}-${Date.now()}`);
+    window.location.replace(url.toString());
+  }, []);
+
+  const checkForAppUpdateManually = useCallback(async () => {
+    if (manualUpdateState === 'CHECKING' || manualUpdateState === 'APPLYING') return;
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setManualUpdateState('OFFLINE');
+      scheduleResetToIdle(3000);
+      return;
+    }
+
+    setManualUpdateState('CHECKING');
+
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+      setManualUpdateState('NO_SW');
+      return;
+    }
+
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (!registration) {
+        setManualUpdateState('NO_SW');
+        return;
+      }
+
+      await registration.update();
+
+      const activateWorker = async (worker: ServiceWorker) => {
+        setWaitingRegistration(registration);
+        setUpdateAvailable(true);
+        setManualUpdateState('APPLYING');
+        try {
+          await clearAllOutdatedCaches();
+        } catch {
+          // Proceed to activate waiting worker even if cache clear throws
+        }
+        worker.postMessage({ type: 'SKIP_WAITING' });
+        // Safety fallback reload in case controllerchange doesn't fire (e.g., restricted webview)
+        window.setTimeout(() => {
+          window.location.reload();
+        }, 2500);
+      };
+
+      if (registration.waiting) {
+        await activateWorker(registration.waiting);
+        return;
+      }
+
+      if (registration.installing) {
+        const installing = registration.installing;
+        setManualUpdateState('APPLYING');
+        await new Promise<void>((resolve) => {
+          const onStateChange = () => {
+            if (installing.state === 'installed' || installing.state === 'redundant') {
+              installing.removeEventListener('statechange', onStateChange);
+              resolve();
+            }
+          };
+          installing.addEventListener('statechange', onStateChange);
+          window.setTimeout(() => {
+            installing.removeEventListener('statechange', onStateChange);
+            resolve();
+          }, 8000);
+        });
+
+        if (registration.waiting) {
+          await activateWorker(registration.waiting);
+          return;
+        }
+        if (installing.state === 'installed') {
+          await activateWorker(installing);
+          return;
+        }
+      }
+
+      setManualUpdateState('UP_TO_DATE');
+      scheduleResetToIdle(3000);
+    } catch {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setManualUpdateState('OFFLINE');
+      } else {
+        setManualUpdateState('NO_SW');
+      }
+      scheduleResetToIdle(3000);
+    }
+  }, [manualUpdateState, scheduleResetToIdle]);
 
   const checkForOTAUpdateNow = useCallback(async (onSyncSportsData?: () => void) => {
     setOtaCheckStatus('CHECKING');
@@ -135,7 +259,10 @@ export function usePWAInstall() {
     promptInstall,
     otaCheckStatus,
     updateAvailable,
+    manualUpdateState,
     applyUpdateNow,
+    reloadWithCacheBust,
+    checkForAppUpdateManually,
     checkForOTAUpdateNow,
   };
 }
