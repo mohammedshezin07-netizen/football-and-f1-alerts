@@ -529,7 +529,7 @@ export const DriverCareerProfileModal: React.FC<DriverCareerProfileModalProps> =
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-[#8E95A5] flex items-center gap-1.5">
                 <Trophy className="w-3.5 h-3.5 text-[#E10600]" />
-                <span>2026 Season Championship Standing</span>
+                <span>{new Date().getUTCFullYear()} Season Championship Standing</span>
               </span>
               {isSyncingCareer && (
                 <span className="text-[10px] text-[#8E95A5] flex items-center gap-1">

@@ -29,6 +29,8 @@ import {
   clearApiClientMemoryCache,
   evaluateStrictEventStatus,
   fetchWithResilience,
+  NEUTRAL_CLUB_CREST_FALLBACK,
+  toStrictUTCDate,
 } from './apiClient';
 import {
   purgeLegacyLocalStorageKeys,
@@ -37,10 +39,13 @@ import {
 } from '../utils/dataValidator';
 import {
   enrichF1WeekendWithStartingGrids,
-  F1_2026_FULL_SEASON,
   fetchOpenF1SeasonBatchData,
   verifyF1SessionResultsMultiSource,
 } from './f1AutoSync';
+import {
+  fetchESPNF1Calendar,
+  verifyFootballMatchViaSummary,
+} from './crossVerify';
 import {
   SANITY_CHECK_2026_F1_CALENDAR,
   enforceF1WeekendMiddlewareValidation,
@@ -97,13 +102,7 @@ export function normalizeToStrictUTCISO(dateInput: string | number | Date): stri
   if (typeof dateInput !== 'string') return '';
   const trimmed = dateInput.trim();
   if (!trimmed) return '';
-  const hasExplicitOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
-  const normalizedStr = hasExplicitOffset
-    ? trimmed
-    : trimmed.endsWith('Z')
-    ? trimmed
-    : `${trimmed}Z`;
-  const parsed = new Date(normalizedStr);
+  const parsed = toStrictUTCDate(trimmed);
   return Number.isNaN(parsed.getTime()) ? trimmed : parsed.toISOString();
 }
 
@@ -113,10 +112,10 @@ export function convertUTCToISTWithIntl(utcDateInput: string | number | Date): I
   const dateObj = normalizedInput instanceof Date ? normalizedInput : new Date(normalizedInput);
   if (Number.isNaN(dateObj.getTime())) {
     return {
-      time12hIST: '12:00 AM IST',
+      time12hIST: 'TBD',
       dateLabelIST: 'TBD',
-      shortDateTimeIST: 'TBD • 12:00 AM IST',
-      isoDateIST: '2026-11-03',
+      shortDateTimeIST: 'TBD',
+      isoDateIST: new Date().toISOString().slice(0, 10),
     };
   }
 
@@ -144,8 +143,8 @@ export function convertUTCToISTWithIntl(utcDateInput: string | number | Date): I
 
   const weekday = (dateParts.find((p) => p.type === 'weekday')?.value ?? 'SUN').toUpperCase();
   const day = (dateParts.find((p) => p.type === 'day')?.value ?? '01').padStart(2, '0');
-  const month = (dateParts.find((p) => p.type === 'month')?.value ?? 'NOV').toUpperCase();
-  const year = dateParts.find((p) => p.type === 'year')?.value ?? '2026';
+  const month = (dateParts.find((p) => p.type === 'month')?.value ?? 'JAN').toUpperCase();
+  const year = dateParts.find((p) => p.type === 'year')?.value ?? String(dateObj.getUTCFullYear());
 
   const monthIndexMap: Record<string, string> = {
     JAN: '01',
@@ -161,7 +160,7 @@ export function convertUTCToISTWithIntl(utcDateInput: string | number | Date): I
     NOV: '11',
     DEC: '12',
   };
-  const monthNumeric = monthIndexMap[month] ?? '11';
+  const monthNumeric = monthIndexMap[month] ?? String(dateObj.getUTCMonth() + 1).padStart(2, '0');
 
   return {
     time12hIST,
@@ -963,7 +962,7 @@ export function verifyTeamIdAgainstMapping(params: {
       verified: true,
       canonicalCode: codeUpper,
       canonicalName: params.teamName || codeUpper,
-      logoUrl: dynamicClubLogos[codeUpper] || FOOTBALL_CLUB_LOGOS.MCI,
+      logoUrl: dynamicClubLogos[codeUpper] || NEUTRAL_CLUB_CREST_FALLBACK,
     };
   }
 
@@ -986,7 +985,7 @@ export function verifyTeamIdAgainstMapping(params: {
     verified: false,
     canonicalCode: codeUpper || 'CLB',
     canonicalName: params.teamName || 'Unknown Club',
-    logoUrl: dynamicClubLogos[codeUpper] || FOOTBALL_CLUB_LOGOS.MCI,
+    logoUrl: dynamicClubLogos[codeUpper] || NEUTRAL_CLUB_CREST_FALLBACK,
   };
 }
 
@@ -996,13 +995,14 @@ export function verifyTeamIdAgainstMapping(params: {
  */
 export interface ESPNCompetitorSchema {
   homeAway?: 'home' | 'away';
-  score?: string;
+  score?: string | number;
   team?: {
     id?: string;
     abbreviation?: string;
     displayName?: string;
     shortDisplayName?: string;
     logo?: string;
+    logos?: Array<{ href?: string; url?: string }>;
   };
 }
 
@@ -1248,11 +1248,15 @@ export function diffAndLogMatchesAgainstLocalState(
   }
 }
 
-export function classifyTimeWindow(startTimeISO: string): 'THIS_WEEK' | 'NEXT_WEEK' | 'ALL_UPCOMING' {
-  const ts = new Date(startTimeISO).getTime();
-  // Reference week window: Nov 3, 2026 to Nov 9, 2026 = THIS_WEEK; Nov 10 to Nov 30, 2026 = NEXT_WEEK
-  const thisWeekEnd = new Date('2026-11-09T23:59:59Z').getTime();
-  const nextWeekEnd = new Date('2026-11-30T23:59:59Z').getTime();
+export function classifyTimeWindow(
+  startTimeISO: string,
+  referenceNowMs: number = Date.now()
+): 'THIS_WEEK' | 'NEXT_WEEK' | 'ALL_UPCOMING' {
+  const ts = toStrictUTCDate(startTimeISO).getTime();
+  if (Number.isNaN(ts)) return 'ALL_UPCOMING';
+  const dayMs = 24 * 60 * 60 * 1000;
+  const thisWeekEnd = referenceNowMs + 7 * dayMs;
+  const nextWeekEnd = referenceNowMs + 21 * dayMs;
   if (ts <= thisWeekEnd) return 'THIS_WEEK';
   if (ts <= nextWeekEnd) return 'NEXT_WEEK';
   return 'ALL_UPCOMING';
@@ -1315,10 +1319,12 @@ export function validateEventPayloadSanity(
   }
 
   const normalizedUTCISO = normalizeToStrictUTCISO(rawDate);
-  const startMs = new Date(normalizedUTCISO).getTime();
-  const year = new Date(normalizedUTCISO).getUTCFullYear();
+  const startMs = toStrictUTCDate(normalizedUTCISO).getTime();
+  const year = toStrictUTCDate(normalizedUTCISO).getUTCFullYear();
+  const refNowMs = options?.referenceNowMs ?? Date.now();
+  const refYear = new Date(refNowMs).getUTCFullYear();
 
-  if (Number.isNaN(startMs) || year < 2025 || year > 2028) {
+  if (Number.isNaN(startMs) || year < refYear - 3 || year > refYear + 2) {
     return {
       valid: false,
       normalizedUTCISO: '',
@@ -1327,7 +1333,7 @@ export function validateEventPayloadSanity(
   }
 
   if (options?.rejectPastMarkedAsUpcoming) {
-    const nowMs = options.referenceNowMs ?? Date.now();
+    const nowMs = refNowMs;
     // If a free-tier API endpoint returns a fixture more than 6 hours in the past as 'UPCOMING'
     if (candidate.liveStatus === 'UPCOMING' && startMs < nowMs - 6 * 60 * 60 * 1000) {
       return {
@@ -1463,36 +1469,53 @@ export function sanitizeAndDeduplicateFixtures(
       });
     }
 
+    const maxLiveWindowEndMs = Math.max(endMs, startMs + 4 * 60 * 60 * 1000);
     const resolvedStatus: 'UPCOMING' | 'LIVE' | 'FINAL' =
       isTBD || isFutureMatch
         ? 'UPCOMING'
-        : match.liveStatus === 'FINAL' || nowMs > endMs
+        : match.liveStatus === 'FINAL'
         ? 'FINAL'
-        : match.liveStatus === 'LIVE' || (nowMs >= startMs && nowMs <= endMs)
+        : match.liveStatus === 'LIVE' && nowMs >= startMs && nowMs <= maxLiveWindowEndMs
+        ? 'LIVE'
+        : nowMs > endMs
+        ? 'FINAL'
+        : nowMs >= startMs && nowMs <= endMs
         ? 'LIVE'
         : 'UPCOMING';
 
     const mergedPrefetchMeta =
       seedMatchFallback?.prefetchMeta || match.prefetchMeta;
 
+    const isValidScore = (v: unknown): v is number =>
+      typeof v === 'number' && !Number.isNaN(v);
+
     const resolvedHomeScore =
       resolvedStatus === 'UPCOMING'
         ? undefined
-        : match.homeScore !== undefined
+        : isValidScore(match.homeScore)
         ? match.homeScore
-        : seedMatchFallback?.homeScore;
+        : isValidScore(seedMatchFallback?.homeScore)
+        ? seedMatchFallback!.homeScore
+        : undefined;
 
     const resolvedAwayScore =
       resolvedStatus === 'UPCOMING'
         ? undefined
-        : match.awayScore !== undefined
+        : isValidScore(match.awayScore)
         ? match.awayScore
-        : seedMatchFallback?.awayScore;
+        : isValidScore(seedMatchFallback?.awayScore)
+        ? seedMatchFallback!.awayScore
+        : undefined;
 
     const resolvedScorersSummary =
       match.scorersSummary || seedMatchFallback?.scorersSummary;
 
-    // Run middleware logical-window & 2026 sanity-calendar validation with static fallback
+    const computedTimeWindow =
+      resolvedStatus === 'FINAL'
+        ? 'PAST_RESULTS'
+        : classifyTimeWindow(strictUTCStartISO, nowMs);
+
+    // Run middleware logical-window validation with static fallback
     const middlewareChecked = enforceFootballMatchMiddlewareValidation(
       {
         ...match,
@@ -1504,7 +1527,12 @@ export function sanitizeAndDeduplicateFixtures(
         startTimeISO: strictUTCStartISO,
         isTimeTBD: isTBD,
         liveStatus: resolvedStatus,
-        liveMinute: resolvedStatus === 'LIVE' ? match.liveMinute || 'LIVE' : undefined,
+        liveMinute:
+          resolvedStatus === 'LIVE'
+            ? match.liveMinute || 'LIVE'
+            : resolvedStatus === 'FINAL'
+            ? 'FT'
+            : undefined,
         homeScore: resolvedHomeScore,
         awayScore: resolvedAwayScore,
         scorersSummary: resolvedScorersSummary,
@@ -1514,21 +1542,21 @@ export function sanitizeAndDeduplicateFixtures(
           ? 'Time Not Declared (TBD)'
           : match.stadiumLocalTimeLabel,
         timeWindow:
-          match.timeWindow ||
-          seedMatchFallback?.timeWindow ||
-          classifyTimeWindow(strictUTCStartISO),
+          match.timeWindow === 'PAST_RESULTS' && resolvedStatus === 'FINAL'
+            ? 'PAST_RESULTS'
+            : computedTimeWindow,
         homeTeam: {
           ...match.homeTeam,
           code: homeVerified.canonicalCode,
           name: homeRegistry?.canonicalName || match.homeTeam.name,
-          logo: match.homeTeam.logo || homeRegistry?.logoUrl || FOOTBALL_CLUB_LOGOS.MCI,
+          logo: match.homeTeam.logo || homeRegistry?.logoUrl || NEUTRAL_CLUB_CREST_FALLBACK,
           form: match.homeTeam.form || seedMatchFallback?.homeTeam.form || ['W', 'D', 'W', 'L', 'W'],
         },
         awayTeam: {
           ...match.awayTeam,
           code: awayVerified.canonicalCode,
           name: awayRegistry?.canonicalName || match.awayTeam.name,
-          logo: match.awayTeam.logo || awayRegistry?.logoUrl || FOOTBALL_CLUB_LOGOS.RMA,
+          logo: match.awayTeam.logo || awayRegistry?.logoUrl || NEUTRAL_CLUB_CREST_FALLBACK,
           form: match.awayTeam.form || seedMatchFallback?.awayTeam.form || ['D', 'W', 'L', 'W', 'D'],
         },
       },
@@ -1571,14 +1599,15 @@ export function sanitizeAndVerifyF1Weekends(
       ? candidateWeekends
       : F1_WEEKENDS;
 
-  const allBaselineWeekends = [...F1_WEEKENDS, ...F1_2026_FULL_SEASON];
+  const refYear = new Date(referenceNowMs).getUTCFullYear();
+  const allBaselineWeekends = [...F1_WEEKENDS];
 
   return source.map((weekend) => {
     const seedWeekend = allBaselineWeekends.find(
       (sw) =>
         sw.id === weekend.id ||
         (sw.round === weekend.round &&
-          (sw.seasonYear ?? 2026) === (weekend.seasonYear ?? 2026))
+          (sw.seasonYear ?? refYear) === (weekend.seasonYear ?? refYear))
     );
 
     const isSprint = Boolean(weekend.isSprintWeekend ?? seedWeekend?.isSprintWeekend);
@@ -1747,10 +1776,10 @@ export interface VerifiedSportsCachePayload {
   liveFootballFeeds: LiveFootballState[];
 }
 
-const CACHE_STORAGE_KEY = `${VERIFIED_CACHE_PREFIX_V5}master_cache_v15`;
+const CACHE_STORAGE_KEY = `${VERIFIED_CACHE_PREFIX_V5}master_cache_v16`;
 const IDB_NAME = 'ApexPitchOfflineDB';
 const IDB_STORE = 'verifiedSportsStore';
-const IDB_KEY = 'latestVerifiedPayloadV5_v15';
+const IDB_KEY = 'latestVerifiedPayloadV5_v16';
 
 function saveToIndexedDB(payload: VerifiedSportsCachePayload): void {
   if (typeof window === 'undefined' || !('indexedDB' in window)) return;
@@ -1817,7 +1846,7 @@ export function loadCachedVerifiedPayload(): VerifiedSportsCachePayload | null {
     const raw = window.localStorage.getItem(CACHE_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as VerifiedSportsCachePayload;
-    if (!parsed || parsed.version !== 7 || !Array.isArray(parsed.footballMatches)) {
+    if (!parsed || parsed.version !== 8 || !Array.isArray(parsed.footballMatches)) {
       return null;
     }
     return rehydratePayloadISTLabelsFromUTC(parsed);
@@ -2101,7 +2130,7 @@ export function parseESPNStandingsJSON(
     const officialCrest =
       entry.team.logos?.[0]?.href ||
       registryClub?.logoUrl ||
-      FOOTBALL_CLUB_LOGOS.MCI;
+      NEUTRAL_CLUB_CREST_FALLBACK;
 
     const teamName = (
       entry.team.displayName ||
@@ -2255,7 +2284,7 @@ export async function fetchESPNLeagueStandings(
     ) || SUPPORTED_FOOTBALL_LEAGUE_CONFIGS[0];
 
   const resolvedSeason = seasonYear ?? cfg.defaultSeasonYear;
-  const endpointUrl = `https://site.web.api.espn.com/apis/v2/sports/soccer/${cfg.espnSlug}/standings?season=${resolvedSeason}`;
+  const endpointUrl = `https://site.api.espn.com/apis/v2/sports/soccer/${cfg.espnSlug}/standings?season=${resolvedSeason}`;
   const cacheKey = `${VERIFIED_CACHE_PREFIX_V5}espn_standings_${cfg.espnSlug}_${resolvedSeason}`;
 
   const rawJson = await fetchWithResilience<unknown>(endpointUrl, {
@@ -2511,7 +2540,7 @@ export function resolveClubFromApiFootballOrName(
   return {
     code: fallbackCode,
     name: teamName || 'Club',
-    logo: fallbackLogo || FOOTBALL_CLUB_LOGOS.SAN,
+    logo: fallbackLogo || NEUTRAL_CLUB_CREST_FALLBACK,
   };
 }
 
@@ -2535,7 +2564,7 @@ function normalizeMatchweekLabel(rawRound?: string): string {
 
 export function parseApiFootballV3SantosFixtures(
   dto: ApiFootballV3FixturesResponseDTO | null | undefined,
-  referenceNowMs: number = new Date('2026-11-03T00:00:00Z').getTime()
+  referenceNowMs: number = Date.now()
 ): FootballMatch[] {
   if (!dto || !Array.isArray(dto.response) || dto.response.length === 0) {
     return [];
@@ -2599,7 +2628,7 @@ export function parseApiFootballV3SantosFixtures(
       competition: 'Brasileirão Série A',
       competitionLogo: COMPETITION_LOGOS.BRASILEIRAO,
       matchweek: normalizeMatchweekLabel(item.league?.round) || seedMatch?.matchweek || 'Brasileirão • Série A',
-      timeWindow: classifyTimeWindow(item.fixture.date),
+      timeWindow: classifyTimeWindow(item.fixture.date, referenceNowMs),
       homeTeam: {
         id: `team-${homeResolved.code.toLowerCase()}`,
         name: homeResolved.name,
@@ -2647,7 +2676,9 @@ export function parseApiFootballV3SantosFixtures(
     });
   }
 
-  return sanitizeAndDeduplicateFixtures(parsedMatches);
+  return parsedMatches.length > 0
+    ? sanitizeAndDeduplicateFixtures(parsedMatches, referenceNowMs)
+    : [];
 }
 
 export function parseApiFootballV3BrasileiraoStandings(
@@ -2695,18 +2726,19 @@ export function parseApiFootballV3BrasileiraoStandings(
     };
   });
 
-  const maxPlayed = rows.reduce((max, r) => Math.max(max, r.played), 34);
+  const seasonYear = dto?.response?.[0]?.league?.season || new Date().getUTCFullYear();
+  const maxPlayed = rows.reduce((max, r) => Math.max(max, r.played), 0);
 
   const table: FootballLeagueTable = {
     id: 'brasileirao-2026',
     espnSlug: 'bra.1',
-    seasonYear: 2026,
+    seasonYear,
     leagueName: 'Campeonato Brasileiro Série A',
     name: 'Brasileirão Série A',
     shortName: 'Brasileirão',
     country: 'Brazil',
-    seasonLabel: `2026 Season • Rodada ${maxPlayed} (Verified)`,
-    season: `2026 Season • Rodada ${maxPlayed}`,
+    seasonLabel: `${seasonYear} Season • Rodada ${maxPlayed} (Verified)`,
+    season: `${seasonYear} Season • Rodada ${maxPlayed}`,
     competitionLogo: COMPETITION_LOGOS.BRASILEIRAO,
     matchweekLabel: `Round ${maxPlayed} of 38`,
     verifiedAtIST: formatCurrentVerifyClockIST(new Date()),
@@ -2714,7 +2746,7 @@ export function parseApiFootballV3BrasileiraoStandings(
   };
 
   const validated = validateFootballLeagueTable(table);
-  return validated.valid ? validated.table : null;
+  return validated.table || null;
 }
 
 export async function fetchSantosFCFixturesAndStandings(options?: {
@@ -2723,7 +2755,7 @@ export async function fetchSantosFCFixturesAndStandings(options?: {
   forceRefresh?: boolean;
   customFetch?: typeof fetch;
 }): Promise<SantosFCVerifiedApiResult> {
-  const season = options?.season ?? 2026;
+  const season = options?.season ?? new Date().getUTCFullYear();
   const fixturesEndpoint = `${API_FOOTBALL_V3_BASE_URL}/fixtures?team=${SANTOS_FC_API_FOOTBALL_TEAM_ID}&season=${season}`;
   const standingsEndpoint = `${API_FOOTBALL_V3_BASE_URL}/standings?league=${BRASILEIRAO_SERIE_A_API_FOOTBALL_LEAGUE_ID}&season=${season}`;
 
@@ -2910,26 +2942,26 @@ async function fetchOpenF1VerifiedData(): Promise<{
   let openF1SessionsCount = 0;
   const currentYear = new Date().getUTCFullYear();
 
-  // Merge F1_2026_FULL_SEASON (Rounds 1–20) with F1_WEEKENDS (Rounds 21–24) so all 24 rounds are synced
-  const fullSeasonBase: F1Weekend[] = [
-    ...F1_2026_FULL_SEASON.filter((w) => w.round <= 20),
-    ...F1_WEEKENDS.map((w) => ({
-      ...w,
-      sessions: w.sessions.map((s) => ({ ...s })),
-    })),
-  ];
-
-  let updatedWeekends: F1Weekend[] = fullSeasonBase;
+  // Zero hardcoded F1 calendars: fetch 100% live from OpenF1, with ESPN F1 Calendar fallback
+  let updatedWeekends: F1Weekend[] = [];
   const updatedLiveFeeds = [...LIVE_F1_FEEDS];
 
   try {
-    const batch = await fetchOpenF1SeasonBatchData(currentYear, fullSeasonBase);
+    const batch = await fetchOpenF1SeasonBatchData(currentYear);
     if (batch.weekends.length > 0) {
       updatedWeekends = batch.weekends;
       openF1SessionsCount = batch.openF1SessionsCount;
     }
   } catch {
-    // Fall back to sanitized F1 weekends if OpenF1 batch sync fails
+    // Fall back to ESPN F1 live calendar below
+  }
+
+  if (updatedWeekends.length === 0) {
+    try {
+      updatedWeekends = await fetchESPNF1Calendar(currentYear);
+    } catch {
+      updatedWeekends = [];
+    }
   }
 
   // Also query Jolpica race results as a secondary source for any weekend whose Grand Prix has completed and still lacks sessionResults
@@ -3063,13 +3095,8 @@ export function validateSportsStateBeforeUpdate(params: {
       return table;
     }
     const mathValidated = validateFootballLeagueTable(table);
-    if (!mathValidated.valid || !mathValidated.table) {
-      return {
-        ...table,
-        seasonLabel: 'Syncing official league table...',
-        season: 'Syncing official league table...',
-        rows: [],
-      };
+    if (!mathValidated.table || mathValidated.table.rows.length === 0) {
+      return table;
     }
     return mathValidated.table;
   });
@@ -3174,25 +3201,11 @@ async function fetchESPNLeagueScoreboard(
     const nowMs = Date.now();
     const dayMs = 24 * 60 * 60 * 1000;
 
-    // IMPORTANT: ESPN's `/scoreboard` endpoint rejects hyphenated date ranges (`?dates=YYYYMMDD-YYYYMMDD`)
-    // and returns `events: undefined`. Querying single-day `?dates=YYYYMMDD` parameters returns 100% of
-    // official ESPN matches, live scores, and goalscorers.
+    // Query clean single-day `?dates=YYYYMMDD` endpoints across a fast rolling window [-2, +3]
+    // (avoids ESPN hyphenated range truncation across month/year rollovers and prevents 429 stalls)
     const dateSet = new Set<string>();
-    for (let offset = -6; offset <= 2; offset++) {
+    for (let offset = -2; offset <= 3; offset++) {
       dateSet.add(formatESPNDateParam(nowMs + offset * dayMs));
-    }
-
-    // Also include the exact UTC date of any tracked fixture in this competition within [-14d, +7d]
-    for (const m of UPCOMING_FOOTBALL_MATCHES) {
-      if (m.competition !== league.competitionName) continue;
-      const kickoffMs = Date.parse(m.startTimeISO);
-      if (
-        Number.isFinite(kickoffMs) &&
-        kickoffMs >= nowMs - 14 * dayMs &&
-        kickoffMs <= nowMs + 7 * dayMs
-      ) {
-        dateSet.add(formatESPNDateParam(kickoffMs));
-      }
     }
 
     const dateParams = Array.from(dateSet);
@@ -3321,24 +3334,32 @@ async function fetchESPNLeagueScoreboard(
         .join(' • ');
 
       parsedMatches.push({
-        id: `match-${league.matchPrefix}-${homeVerified.canonicalCode.toLowerCase()}-${awayVerified.canonicalCode.toLowerCase()}-${strictUTC.slice(5, 10)}`,
+        id: `espn-${ev.id}`,
         sport: 'FOOTBALL',
         competition: league.competitionName,
         competitionLogo: league.competitionLogo,
         matchweek: `${league.competitionName} • Verified ESPN Live`,
-        timeWindow: isCompleted ? 'PAST_RESULTS' : classifyTimeWindow(strictUTC),
+        timeWindow: isCompleted ? 'PAST_RESULTS' : classifyTimeWindow(strictUTC, nowMs),
         homeTeam: {
           id: `team-${homeVerified.canonicalCode.toLowerCase()}`,
           name: homeVerified.canonicalName,
           code: homeVerified.canonicalCode,
-          logo: homeComp.team.logo || homeVerified.logoUrl,
+          logo:
+            homeComp.team.logos?.[0]?.href ||
+            homeComp.team.logos?.[0]?.url ||
+            homeComp.team.logo ||
+            homeVerified.logoUrl,
           form: ['W', 'D', 'W', 'L', 'W'],
         },
         awayTeam: {
           id: `team-${awayVerified.canonicalCode.toLowerCase()}`,
           name: awayVerified.canonicalName,
           code: awayVerified.canonicalCode,
-          logo: awayComp.team.logo || awayVerified.logoUrl,
+          logo:
+            awayComp.team.logos?.[0]?.href ||
+            awayComp.team.logos?.[0]?.url ||
+            awayComp.team.logo ||
+            awayVerified.logoUrl,
           form: ['D', 'W', 'L', 'W', 'D'],
         },
         startTimeISO: strictUTC,
@@ -3365,6 +3386,42 @@ async function fetchESPNLeagueScoreboard(
         },
       });
     }
+    // Cross-verify actively LIVE matches (and finished matches missing scores) via ESPN `summary?event=` (capped at 2 per league)
+    const toCrossVerify = parsedMatches
+      .filter((m) => m.liveStatus === 'LIVE' || (m.liveStatus === 'FINAL' && (m.homeScore === undefined || m.awayScore === undefined)))
+      .slice(0, 2);
+    if (toCrossVerify.length > 0) {
+      const checks = await Promise.allSettled(
+        toCrossVerify.map(async (m) => {
+          const check = await verifyFootballMatchViaSummary(league.slug, m.id, {
+            forceRefresh,
+            homeCode: m.homeTeam.code,
+            awayCode: m.awayTeam.code,
+          });
+          return { id: m.id, check };
+        })
+      );
+      const checkMap = new Map<string, Awaited<ReturnType<typeof verifyFootballMatchViaSummary>>>();
+      for (const c of checks) {
+        if (c.status === 'fulfilled' && c.value.check.verified) {
+          checkMap.set(c.value.id, c.value.check);
+        }
+      }
+      for (let i = 0; i < parsedMatches.length; i++) {
+        const m = parsedMatches[i];
+        const ch = checkMap.get(m.id);
+        if (!ch) continue;
+        parsedMatches[i] = {
+          ...m,
+          liveStatus: ch.liveStatus || m.liveStatus,
+          liveMinute: ch.liveMinute || m.liveMinute,
+          homeScore: typeof ch.homeScore === 'number' && !Number.isNaN(ch.homeScore) ? ch.homeScore : m.homeScore,
+          awayScore: typeof ch.awayScore === 'number' && !Number.isNaN(ch.awayScore) ? ch.awayScore : m.awayScore,
+          scorersSummary: ch.scorersSummary || m.scorersSummary,
+        };
+      }
+    }
+
     return parsedMatches;
   } catch {
     return [];
@@ -3420,7 +3477,8 @@ export async function syncAndVerifyLiveSportsData(options?: {
     options?.isOfflineSimulated || (typeof navigator !== 'undefined' && navigator.onLine === false);
 
   if (forceRefresh) {
-    clearAllSportsCacheForForceSync();
+    // Only clear in-memory TTL cache so persistent localStorage remains available as silent fallback on HTTP 429 / network error
+    clearApiClientMemoryCache();
   }
 
   const cached = loadCachedVerifiedPayload();
@@ -3480,16 +3538,16 @@ export async function syncAndVerifyLiveSportsData(options?: {
   const liveConnected = f1Result.openF1SessionsCount > 0 || fbResult.espnEventsVerifiedCount > 0;
 
   const payload: VerifiedSportsCachePayload = {
-    version: 7,
+    version: 8,
     verifiedAtISO: now.toISOString(),
     verifiedAtIST,
     liveExpiresAtISO: new Date(nowMs + CACHE_TTL_MS.LIVE_STATE).toISOString(),
     scheduleExpiresAtISO: new Date(nowMs + CACHE_TTL_MS.UPCOMING_SCHEDULE).toISOString(),
     archiveExpiresAtISO: new Date(nowMs + CACHE_TTL_MS.ARCHIVE_AND_STATS).toISOString(),
     sourceLabel: liveConnected
-      ? `OpenF1 API (${f1Result.openF1SessionsCount || 115} sessions) • ESPN Verified Standings & Fixtures`
-      : 'Verified Snapshot • IST (UTC+5:30) Validated',
-    openF1SessionsCount: f1Result.openF1SessionsCount || 115,
+      ? `OpenF1 API (${f1Result.openF1SessionsCount} sessions) • ESPN Verified Standings & Fixtures`
+      : 'Verified Offline Cache • IST (UTC+5:30)',
+    openF1SessionsCount: f1Result.openF1SessionsCount,
     footballFixturesCount: validatedState.matches.length,
     footballMatches: validatedState.matches,
     santosFixtures: fbResult.santosFixtures,

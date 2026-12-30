@@ -36,7 +36,6 @@ import {
   evaluateF1WeekendLiveStatus,
 } from '../utils/scheduleLogic';
 import {
-  F1_2026_FULL_SEASON,
   enrichF1WeekendWithStartingGrids,
   getBaselineDriverCareerProfile,
 } from '../services/f1AutoSync';
@@ -106,10 +105,9 @@ export const LiveCenterTab: React.FC<LiveCenterTabProps> = ({
   const [selectedDriver, setSelectedDriver] =
     useState<F1DriverCareerStats | null>(null);
 
-  // Merge upcomingF1Weekends with baseline UPCOMING_F1_WEEKENDS & F1_2026_FULL_SEASON
-  // so completed sessions (including 22-driver Qualifying grid) are always up to date even if localStorage had an older weekend object.
+  // Merge upcomingF1Weekends with live starting grids (zero hardcoded season arrays)
   const enrichedF1Weekends = useMemo<F1Weekend[]>(() => {
-    const baselinePool = [...UPCOMING_F1_WEEKENDS, ...F1_2026_FULL_SEASON];
+    const baselinePool = [...UPCOMING_F1_WEEKENDS];
     return upcomingF1Weekends.map((wknd) => {
       const seedWknd = baselinePool.find(
         (b) => b.id === wknd.id || b.round === wknd.round
@@ -168,7 +166,9 @@ export const LiveCenterTab: React.FC<LiveCenterTabProps> = ({
         (m) =>
           (m.liveStatus === 'FINAL' || m.liveStatus === 'LIVE') &&
           typeof m.homeScore === 'number' &&
-          typeof m.awayScore === 'number'
+          !Number.isNaN(m.homeScore) &&
+          typeof m.awayScore === 'number' &&
+          !Number.isNaN(m.awayScore)
       )
       .sort(
         (a, b) => Date.parse(b.startTimeISO) - Date.parse(a.startTimeISO)
@@ -293,11 +293,12 @@ export const LiveCenterTab: React.FC<LiveCenterTabProps> = ({
 
   // Match the selected F1 race in Live Center to its full F1Weekend (with FP1, FP2, FP3, Quali, GP session results)
   const matchedF1Weekend = useMemo(() => {
-    const allWeekends = [...enrichedF1Weekends, ...F1_2026_FULL_SEASON];
-    if (selectedF1Id.startsWith('f1-wknd-') || selectedF1Id.startsWith('f1-2026-')) {
+    const allWeekends = [...enrichedF1Weekends];
+    if (selectedF1Id.startsWith('f1-') || selectedF1Id.startsWith('espn-f1-')) {
       return allWeekends.find((w) => w.id === selectedF1Id) || null;
     }
     const targetName = activeF1.grandPrixName.toLowerCase();
+    if (!targetName) return null;
     return (
       allWeekends.find(
         (w) =>
@@ -1387,11 +1388,10 @@ export const LiveCenterTab: React.FC<LiveCenterTabProps> = ({
                 </button>
               );
             })}
-            {/* Also allow touching recent completed 2026 rounds to inspect all session results */}
-            {F1_2026_FULL_SEASON.filter(
+            {/* Also allow touching recent completed rounds to inspect all session results */}
+            {enrichedF1Weekends.filter(
               (w) =>
                 w.status === 'COMPLETED' &&
-                !enrichedF1Weekends.some((ew) => ew.round === w.round) &&
                 !LIVE_F1_FEEDS.some((f) =>
                   w.grandPrixName
                     .toLowerCase()
@@ -2073,7 +2073,7 @@ export const LiveCenterTab: React.FC<LiveCenterTabProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="text-[#8E95A5] flex items-center gap-1">
                     <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>2026 Season Totals</span>
+                    <span>{new Date().getUTCFullYear()} Season Totals</span>
                   </span>
                   <span className="font-bold text-[#F8FAFC] tabular-nums">
                     {selectedPlayer.seasonGoals} Goals •{' '}

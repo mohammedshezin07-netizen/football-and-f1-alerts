@@ -11,6 +11,24 @@ import { COMPETITION_LOGOS } from './logos';
  * `https://site.web.api.espn.com/apis/v2/sports/soccer/{leagueSlug}/standings?season={year}`
  * and validated through `src/utils/dataValidator.ts` before rendering or caching.
  */
+export function getCurrentFootballSeasonYear(
+  espnSlug: string,
+  nowMs: number = Date.now()
+): number {
+  const d = new Date(nowMs);
+  const year = d.getUTCFullYear();
+  const month = d.getUTCMonth(); // 0 = Jan, 6 = Jul
+  // Calendar-year leagues (Brasileirão Série A runs Feb–Dec)
+  if (espnSlug === 'bra.1') {
+    return year;
+  }
+  // European & ISL Aug–May seasons start in the second half of the year
+  return month >= 6 ? year : year - 1;
+}
+
+const CURRENT_EURO_SEASON = getCurrentFootballSeasonYear('eng.1');
+const CURRENT_BRA_SEASON = getCurrentFootballSeasonYear('bra.1');
+
 export const SUPPORTED_FOOTBALL_LEAGUE_CONFIGS: Array<{
   id: string;
   espnSlug: string;
@@ -30,7 +48,7 @@ export const SUPPORTED_FOOTBALL_LEAGUE_CONFIGS: Array<{
     shortName: 'Premier League',
     country: 'England',
     competitionLogo: COMPETITION_LOGOS.PL,
-    defaultSeasonYear: 2026,
+    defaultSeasonYear: CURRENT_EURO_SEASON,
     expectedClubCount: 20,
   },
   {
@@ -41,7 +59,7 @@ export const SUPPORTED_FOOTBALL_LEAGUE_CONFIGS: Array<{
     shortName: 'ISL',
     country: 'India',
     competitionLogo: COMPETITION_LOGOS.ISL,
-    defaultSeasonYear: 2026,
+    defaultSeasonYear: CURRENT_EURO_SEASON,
   },
   {
     id: 'league-ucl',
@@ -51,7 +69,7 @@ export const SUPPORTED_FOOTBALL_LEAGUE_CONFIGS: Array<{
     shortName: 'UCL',
     country: 'Europe',
     competitionLogo: COMPETITION_LOGOS.UCL,
-    defaultSeasonYear: 2026,
+    defaultSeasonYear: CURRENT_EURO_SEASON,
   },
   {
     id: 'league-laliga',
@@ -61,7 +79,7 @@ export const SUPPORTED_FOOTBALL_LEAGUE_CONFIGS: Array<{
     shortName: 'La Liga',
     country: 'Spain',
     competitionLogo: COMPETITION_LOGOS.LALIGA,
-    defaultSeasonYear: 2026,
+    defaultSeasonYear: CURRENT_EURO_SEASON,
     expectedClubCount: 20,
   },
   {
@@ -72,7 +90,7 @@ export const SUPPORTED_FOOTBALL_LEAGUE_CONFIGS: Array<{
     shortName: 'Serie A',
     country: 'Italy',
     competitionLogo: COMPETITION_LOGOS.SERIEA,
-    defaultSeasonYear: 2026,
+    defaultSeasonYear: CURRENT_EURO_SEASON,
     expectedClubCount: 20,
   },
   {
@@ -83,7 +101,7 @@ export const SUPPORTED_FOOTBALL_LEAGUE_CONFIGS: Array<{
     shortName: 'Bundesliga',
     country: 'Germany',
     competitionLogo: COMPETITION_LOGOS.BUNDESLIGA,
-    defaultSeasonYear: 2026,
+    defaultSeasonYear: CURRENT_EURO_SEASON,
     expectedClubCount: 18,
   },
   {
@@ -94,7 +112,7 @@ export const SUPPORTED_FOOTBALL_LEAGUE_CONFIGS: Array<{
     shortName: 'Brasileirão',
     country: 'Brazil',
     competitionLogo: COMPETITION_LOGOS.BRASILEIRAO,
-    defaultSeasonYear: 2026,
+    defaultSeasonYear: CURRENT_BRA_SEASON,
     expectedClubCount: 20,
   },
 ];

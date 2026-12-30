@@ -263,7 +263,7 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
       result.push({
         id: `arch-f1-dyn-${wknd.id}`,
         sport: 'F1',
-        grandPrixName: `${wknd.grandPrixName} ${wknd.seasonYear || 2026}`,
+        grandPrixName: `${wknd.grandPrixName} ${wknd.seasonYear || new Date().getUTCFullYear()}`,
         circuitName: wknd.circuitName,
         countryFlagUrl: wknd.countryFlagUrl,
         circuitSvgId: wknd.circuitSvgId,

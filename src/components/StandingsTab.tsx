@@ -17,6 +17,7 @@ import {
   F1_CONSTRUCTOR_STANDINGS_2026,
   F1_DRIVER_STANDINGS_2026,
   FOOTBALL_LEAGUE_TABLES,
+  getCurrentFootballSeasonYear,
   SUPPORTED_FOOTBALL_LEAGUE_CONFIGS,
 } from '../data/standingsData';
 import { DRIVER_CAREER_REGISTRY } from '../data/seedData';
@@ -34,13 +35,24 @@ import { F1_LOGOS } from '../data/logos';
 
 type StandingsPrimaryCategory = 'F1_WDC' | 'F1_WCC' | 'FOOTBALL_LEAGUES';
 
-const F1_AVAILABLE_SEASONS = [2026, 2025, 2024, 2023, 2022, 2021] as const;
-const FOOTBALL_AVAILABLE_SEASONS: Array<{ year: number; label: string }> = [
-  { year: 2026, label: '2026/27' },
-  { year: 2025, label: '2025/26' },
-  { year: 2024, label: '2024/25' },
-  { year: 2023, label: '2023/24' },
-];
+const CURRENT_F1_YEAR = new Date().getUTCFullYear();
+const CURRENT_EURO_FOOTBALL_YEAR = getCurrentFootballSeasonYear('eng.1');
+
+const F1_AVAILABLE_SEASONS: number[] = Array.from(
+  { length: 6 },
+  (_, idx) => CURRENT_F1_YEAR - idx
+);
+
+const FOOTBALL_AVAILABLE_SEASONS: Array<{ year: number; label: string }> = Array.from(
+  { length: 4 },
+  (_, idx) => {
+    const yr = CURRENT_EURO_FOOTBALL_YEAR - idx;
+    return {
+      year: yr,
+      label: `${yr}/${String((yr + 1) % 100).padStart(2, '0')}`,
+    };
+  }
+);
 
 interface StandingsTabProps {
   followedTeamCodes: string[];
@@ -67,8 +79,8 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
     useState<StandingsPrimaryCategory>('F1_WDC');
   const [selectedLeagueId, setSelectedLeagueId] = useState<string>('league-pl');
   const [selectedFootballSeason, setSelectedFootballSeason] =
-    useState<number>(2026);
-  const [selectedF1Season, setSelectedF1Season] = useState<number>(2026);
+    useState<number>(CURRENT_EURO_FOOTBALL_YEAR);
+  const [selectedF1Season, setSelectedF1Season] = useState<number>(CURRENT_F1_YEAR);
   const [showReserveDrivers, setShowReserveDrivers] = useState<boolean>(false);
   const [showTransfersDrawer, setShowTransfersDrawer] =
     useState<boolean>(false);
@@ -82,15 +94,16 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
     const initial: Record<string, FootballLeagueTable> = {};
     for (const tbl of footballLeagueTables) {
       if (tbl.rows && tbl.rows.length > 0) {
-        const yr = tbl.seasonYear || 2026;
+        const yr = tbl.seasonYear || CURRENT_EURO_FOOTBALL_YEAR;
         initial[`${tbl.id}_${yr}`] = tbl;
       }
     }
     return initial;
   });
   const [isLoadingFootball, setIsLoadingFootball] = useState<boolean>(false);
+  const [attemptedFootballKeys, setAttemptedFootballKeys] = useState<Record<string, boolean>>({});
 
-  // Dynamic F1 Season Standings Cache keyed by season year (2021..2026)
+  // Dynamic F1 Season Standings Cache keyed by season year (rolling 6-year window)
   const [f1SeasonCache, setF1SeasonCache] = useState<
     Record<
       number,
@@ -104,7 +117,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
   >(() => {
     if (driverStandings.length > 0 || constructorStandings.length > 0) {
       return {
-        2026: {
+        [CURRENT_F1_YEAR]: {
           driverStandings,
           constructorStandings,
           round: 'Live',
@@ -119,36 +132,28 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
         },
       };
     }
-    const empty: Record<
-      number,
-      {
-        driverStandings: F1DriverStandingRow[];
-        constructorStandings: F1ConstructorStandingRow[];
-        round: string;
-        verifiedAtIST: string;
-      }
-    > = {};
-    return empty;
+    return {};
   });
   const [isLoadingF1, setIsLoadingF1] = useState<boolean>(false);
+  const [attemptedF1Seasons, setAttemptedF1Seasons] = useState<Record<number, boolean>>({});
 
-  // Keep 2026 F1 cache updated when parent props arrive
+  // Keep current-season F1 cache updated when parent props arrive
   useEffect(() => {
     if (driverStandings.length > 0 || constructorStandings.length > 0) {
       setF1SeasonCache((prev) => ({
         ...prev,
-        2026: {
+        [CURRENT_F1_YEAR]: {
           driverStandings:
             driverStandings.length > 0
               ? driverStandings
-              : prev[2026]?.driverStandings || [],
+              : prev[CURRENT_F1_YEAR]?.driverStandings || [],
           constructorStandings:
             constructorStandings.length > 0
               ? constructorStandings
-              : prev[2026]?.constructorStandings || [],
-          round: prev[2026]?.round || 'Live',
+              : prev[CURRENT_F1_YEAR]?.constructorStandings || [],
+          round: prev[CURRENT_F1_YEAR]?.round || 'Live',
           verifiedAtIST:
-            prev[2026]?.verifiedAtIST ||
+            prev[CURRENT_F1_YEAR]?.verifiedAtIST ||
             new Date()
               .toLocaleTimeString('en-IN', {
                 timeZone: 'Asia/Kolkata',
@@ -169,7 +174,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
       let updated = false;
       for (const tbl of footballLeagueTables) {
         if (tbl.rows && tbl.rows.length > 0) {
-          const yr = tbl.seasonYear || 2026;
+          const yr = tbl.seasonYear || CURRENT_EURO_FOOTBALL_YEAR;
           const key = `${tbl.id}_${yr}`;
           if (!next[key] || next[key].rows.length === 0) {
             next[key] = tbl;
@@ -200,27 +205,31 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
             },
           }));
         }
+      } catch {
+        // Handled cleanly via attemptedF1Seasons empty fallback UI
       } finally {
+        setAttemptedF1Seasons((prev) => ({ ...prev, [year]: true }));
         setIsLoadingF1(false);
       }
     },
     []
   );
 
-  // Fetch selected F1 season when year changes or cache is empty
+  // Fetch selected F1 season when year changes and has not yet been attempted
   useEffect(() => {
     const existing = f1SeasonCache[selectedF1Season];
-    if (
-      !existing ||
-      existing.driverStandings.length === 0 ||
-      existing.constructorStandings.length === 0
-    ) {
+    const hasData =
+      existing &&
+      (existing.driverStandings.length > 0 ||
+        existing.constructorStandings.length > 0);
+    if (!hasData && !attemptedF1Seasons[selectedF1Season]) {
       void loadF1Season(selectedF1Season, false);
     }
-  }, [selectedF1Season, f1SeasonCache, loadF1Season]);
+  }, [selectedF1Season, f1SeasonCache, attemptedF1Seasons, loadF1Season]);
 
   const loadFootballLeagueSeason = useCallback(
     async (leagueId: string, seasonYear: number, forceRefresh = false) => {
+      const key = `${leagueId}_${seasonYear}`;
       setIsLoadingFootball(true);
       try {
         const table = await fetchESPNLeagueStandings(
@@ -231,21 +240,24 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
         if (table && table.rows.length > 0) {
           setSyncedFootballTables((prev) => ({
             ...prev,
-            [`${leagueId}_${seasonYear}`]: table,
+            [key]: table,
           }));
         }
+      } catch {
+        // Handled cleanly via attemptedFootballKeys empty fallback UI
       } finally {
+        setAttemptedFootballKeys((prev) => ({ ...prev, [key]: true }));
         setIsLoadingFootball(false);
       }
     },
     []
   );
 
-  // Fetch selected Football league + season when selection changes
+  // Fetch selected Football league + season when selection changes and not yet attempted
   useEffect(() => {
     const key = `${selectedLeagueId}_${selectedFootballSeason}`;
     const existing = syncedFootballTables[key];
-    if (!existing || existing.rows.length === 0) {
+    if ((!existing || existing.rows.length === 0) && !attemptedFootballKeys[key]) {
       void loadFootballLeagueSeason(
         selectedLeagueId,
         selectedFootballSeason,
@@ -256,21 +268,26 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
     selectedLeagueId,
     selectedFootballSeason,
     syncedFootballTables,
+    attemptedFootballKeys,
     loadFootballLeagueSeason,
   ]);
 
   const leagueSelectorList = useMemo(() => {
     return SUPPORTED_FOOTBALL_LEAGUE_CONFIGS.map((cfg) => {
       const fromProps = footballLeagueTables.find((l) => l.id === cfg.id);
+      const seasonLabel =
+        cfg.espnSlug === 'bra.1'
+          ? String(cfg.defaultSeasonYear)
+          : `${cfg.defaultSeasonYear}/${String((cfg.defaultSeasonYear + 1) % 100).padStart(2, '0')}`;
       return (
         fromProps || {
           id: cfg.id,
           name: cfg.name,
           shortName: cfg.shortName,
           leagueName: cfg.leagueName,
-          season: '2025/26',
-          seasonLabel: '2025/26',
-          seasonYear: 2025,
+          season: seasonLabel,
+          seasonLabel,
+          seasonYear: cfg.defaultSeasonYear,
           country: cfg.country,
           competitionLogo: cfg.competitionLogo,
           espnSlug: cfg.espnSlug,
@@ -329,7 +346,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
       activeRows.push(d);
     }
 
-    if (!showReserveDrivers || selectedF1Season !== 2026) return activeRows;
+    if (!showReserveDrivers || selectedF1Season !== CURRENT_F1_YEAR) return activeRows;
 
     const combined = [...activeRows];
 
@@ -489,7 +506,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5">
-              {selectedF1Season === 2026 && (
+              {selectedF1Season === CURRENT_F1_YEAR && (
                 <button
                   type="button"
                   onClick={() => setShowReserveDrivers((prev) => !prev)}
@@ -534,10 +551,12 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                 />
                 <div className="space-y-1">
                   <p className="text-xs font-bold text-[#F8FAFC]">
-                    Syncing...
+                    {isLoadingF1 ? 'Syncing...' : 'Standings Unavailable'}
                   </p>
                   <p className="text-[11px] text-[#8E95A5]">
-                    Syncing official {selectedF1Season} FIA Formula 1 standings...
+                    {isLoadingF1
+                      ? `Syncing official ${selectedF1Season} F1 Drivers standings...`
+                      : `Could not reach live F1 standings feeds for ${selectedF1Season}. Tap below to retry.`}
                   </p>
                 </div>
                 <button
@@ -714,10 +733,12 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                 />
                 <div className="space-y-1">
                   <p className="text-xs font-bold text-[#F8FAFC]">
-                    Syncing...
+                    {isLoadingF1 ? 'Syncing...' : 'Standings Unavailable'}
                   </p>
                   <p className="text-[11px] text-[#8E95A5]">
-                    Syncing official {selectedF1Season} FIA Constructors standings...
+                    {isLoadingF1
+                      ? `Syncing official ${selectedF1Season} FIA Constructors standings...`
+                      : `Could not reach Jolpica F1 API for ${selectedF1Season}. Tap below to retry.`}
                   </p>
                 </div>
                 <button
@@ -927,10 +948,12 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                 />
                 <div className="space-y-1">
                   <p className="text-xs font-bold text-[#F8FAFC]">
-                    Syncing...
+                    {isLoadingFootball ? 'Syncing...' : 'Table Temporarily Unavailable'}
                   </p>
                   <p className="text-[11px] text-[#8E95A5]">
-                    Syncing official league table...
+                    {isLoadingFootball
+                      ? 'Syncing official league table...'
+                      : 'ESPN standings could not be loaded right now. Tap below to retry.'}
                   </p>
                 </div>
                 <button
