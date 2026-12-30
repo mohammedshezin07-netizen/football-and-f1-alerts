@@ -44,9 +44,6 @@ import {
 } from '../utils/scheduleLogic';
 import { formatSimpleCardTime, evaluateStrictEventStatus } from '../services/apiClient';
 import {
-  F1_2025_HIGHLIGHT_SEASON,
-  F1_2026_FULL_SEASON,
-  F1_2027_FULL_SEASON,
   enrichF1WeekendWithStartingGrids,
   fetchF1SeasonCalendar,
 } from '../services/f1AutoSync';
@@ -180,11 +177,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
     useState<number>(currentSeasonYear);
   const [seasonWeekendsMap, setSeasonWeekendsMap] = useState<
     Record<number, F1Weekend[]>
-  >({
-    2025: F1_2025_HIGHLIGHT_SEASON,
-    2026: F1_2026_FULL_SEASON,
-    2027: F1_2027_FULL_SEASON,
-  });
+  >({});
 
   // Progressive Disclosure Detail Bottom Sheets / Modals
   const [selectedMatchModal, setSelectedMatchModal] =
@@ -275,7 +268,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
     if (selectedF1Season === currentSeasonYear) {
       const baseCurrent = seasonWeekendsMap[currentSeasonYear]?.length
         ? seasonWeekendsMap[currentSeasonYear]
-        : F1_2026_FULL_SEASON;
+        : f1Weekends;
       return baseCurrent.map((wknd) => {
         const syncedMatch = f1Weekends.find(
           (fw) =>
@@ -376,8 +369,12 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
         (w.round === selectedWeekendModal.round &&
           w.seasonYear === selectedWeekendModal.seasonYear)
     );
-    if (updated && updated !== selectedWeekendModal) {
-      setSelectedWeekendModal(updated);
+    if (updated && updated.id === selectedWeekendModal.id && updated !== selectedWeekendModal) {
+      const prevSig = `${selectedWeekendModal.status}-${selectedWeekendModal.winnerSummary}-${selectedWeekendModal.sessions.map((s) => `${s.status}:${s.sessionResults?.length || 0}`).join(',')}`;
+      const nextSig = `${updated.status}-${updated.winnerSummary}-${updated.sessions.map((s) => `${s.status}:${s.sessionResults?.length || 0}`).join(',')}`;
+      if (prevSig !== nextSig) {
+        setSelectedWeekendModal(updated);
+      }
     }
   }, [activeF1SeasonCalendar, selectedWeekendModal]);
 
@@ -1560,7 +1557,9 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                       const armed = !isFinished && isAlarmArmed(match.id);
                       const hasScore =
                         typeof match.homeScore === 'number' &&
-                        typeof match.awayScore === 'number';
+                        !Number.isNaN(match.homeScore) &&
+                        typeof match.awayScore === 'number' &&
+                        !Number.isNaN(match.awayScore);
 
                       return (
                         <div
@@ -1690,11 +1689,11 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                               {isFinished
                                 ? hasScore
                                   ? `FT  ${match.homeScore} – ${match.awayScore}`
-                                  : 'FT • SYNCING'
+                                  : 'FT'
                                 : isLive
                                 ? hasScore
                                   ? `LIVE  ${match.homeScore} – ${match.awayScore}`
-                                  : 'LIVE'
+                                  : match.liveMinute || 'LIVE'
                                 : simpleTime}
                             </div>
 
@@ -1805,30 +1804,12 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                 </h2>
               </div>
 
-              {selectedF1Season === 2027 && (
-                <span className="px-2 py-0.5 rounded-md bg-[#E10600]/20 border border-[#E10600]/50 text-[10px] font-bold text-[#F8FAFC] uppercase tracking-wider">
-                  FIA 2027 PROVISIONAL / CONFIRMED
+              {selectedF1Season > currentSeasonYear && (
+                <span className="px-2 py-0.5 rounded-md bg-[#E10600]/20 border border-[#E10600]/50 text-[10px] font-bold text-[#F8FAFC] uppercase tracking-wider shrink-0">
+                  FIA {selectedF1Season} PROVISIONAL
                 </span>
               )}
             </div>
-
-            {/* FIA Calendar Notice when viewing NEXT_WEEK */}
-            {selectedF1Season === 2026 && timeWindow === 'NEXT_WEEK' && (
-              <div
-                data-testid="f1-next-week-calendar-notice"
-                className="rounded-xl bg-[#181A20] border border-amber-400/30 px-3.5 py-2.5 text-xs text-[#F8FAFC] flex items-center justify-between gap-2"
-              >
-                <div>
-                  <span className="font-bold text-amber-400 uppercase tracking-wider">
-                    NEXT F1 RACE WEEKEND (ROUND 22):
-                  </span>{' '}
-                  <span>
-                    Nov 13–15 is an official FIA break week after Brazil (R21). The next Grand Prix is{' '}
-                    <strong className="text-[#F8FAFC]">Las Vegas GP (20 – 22 NOV IST / 19 – 21 NOV PST)</strong>.
-                  </span>
-                </div>
-              </div>
-            )}
 
             {/* OFFICIAL F1 RACE CARDS WITH WHITE TRACK MAPS (SINGLE CARD PER RACE — NO DUPLICATES) */}
             <div className="space-y-2.5">
@@ -1843,7 +1824,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                   wknd.dateRangePill ||
                   (wknd.sessions?.length
                     ? `${wknd.sessions[0].istDateLabel} – ${wknd.sessions[wknd.sessions.length - 1].istDateLabel}`
-                    : '2026 FIA CALENDAR');
+                    : `${selectedF1Season} FIA CALENDAR`);
 
                 const wkndLiveStatus = evaluateF1WeekendLiveStatus(wknd);
                 const isWeekendLive = wkndLiveStatus === 'LIVE';

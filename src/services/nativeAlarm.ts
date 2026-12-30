@@ -15,6 +15,8 @@
  * ============================================================================
  */
 
+import { toStrictUTCDate } from './apiClient';
+
 export const DEVICE_ALARMS_STORAGE_KEY = 'apex_pitch_device_alarms';
 
 export interface StoredDeviceAlarmRecord {
@@ -198,9 +200,13 @@ export async function setSamsungMatchAlarm(
 ): Promise<SetSamsungAlarmResult> {
   const { eventId, title, eventStartTimeISO, leadTimeMinutes = 0, skipUi = false } = options;
 
-  const eventMs = new Date(eventStartTimeISO).getTime();
+  const safeLeadMinutes =
+    typeof leadTimeMinutes === 'number' && Number.isFinite(leadTimeMinutes) && leadTimeMinutes >= 0
+      ? leadTimeMinutes
+      : 0;
+  const eventMs = toStrictUTCDate(eventStartTimeISO).getTime();
   const safeEventMs = Number.isNaN(eventMs) ? Date.now() + 3600_000 : eventMs;
-  const triggerMs = safeEventMs - leadTimeMinutes * 60 * 1000;
+  const triggerMs = safeEventMs - safeLeadMinutes * 60 * 1000;
   const triggerDate = new Date(triggerMs);
 
   const { hour, minute, istTimeFormatted } = extractISTHourAndMinute(triggerDate);
@@ -270,7 +276,7 @@ export async function setSamsungMatchAlarm(
     minute,
     istTimeFormatted,
     eventStartTimeISO,
-    leadTimeMinutes,
+    leadTimeMinutes: safeLeadMinutes,
     updatedAtISO: new Date().toISOString(),
     platform,
   };
@@ -279,7 +285,10 @@ export async function setSamsungMatchAlarm(
   currentMap[eventId] = record;
   saveStoredDeviceAlarms(currentMap);
 
-  const toastMessage = `Samsung system alarm set for ${istTimeFormatted} IST`;
+  const leadSuffix = safeLeadMinutes > 0 ? ` (${safeLeadMinutes}m before start)` : '';
+  const toastMessage = isWithin24Hours
+    ? `Samsung system alarm set for ${istTimeFormatted} IST${leadSuffix}`
+    : `Samsung system alarm set for ${istTimeFormatted} IST${leadSuffix} (syncs to Clock within 24h)`;
   console.info(
     `[NativeAlarm] Created alarm [${alarmId}] -> "${label}" at ${hour
       .toString()
@@ -313,7 +322,7 @@ export async function syncQueuedNativeAlarmsWithin24Hours(
 
   for (const record of Object.values(currentMap)) {
     if (record.platform === 'capacitor-native') continue;
-    const eventMs = new Date(record.eventStartTimeISO).getTime();
+    const eventMs = toStrictUTCDate(record.eventStartTimeISO).getTime();
     if (Number.isNaN(eventMs)) continue;
     const triggerMs = eventMs - (record.leadTimeMinutes || 0) * 60 * 1000;
     const diffMs = triggerMs - nowMs;

@@ -25,7 +25,7 @@ export const AppInstallAndSyncModal: React.FC<AppInstallAndSyncModalProps> = ({
   onForceLiveSync,
   lastVerifiedIST,
 }) => {
-  const { otaCheckStatus, checkForOTAUpdateNow } = usePWAInstall();
+  const { appVersion, otaCheckStatus, updateAvailable, applyUpdateNow, checkForOTAUpdateNow } = usePWAInstall();
 
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [showHowToInstallDescription, setShowHowToInstallDescription] =
@@ -82,7 +82,7 @@ export const AppInstallAndSyncModal: React.FC<AppInstallAndSyncModalProps> = ({
                 Share App &amp; Live Data Sync
               </h2>
               <p className="text-[11px] text-[#8E95A5] truncate">
-                APEX PITCH • Web &amp; Home Screen App
+                APEX PITCH v{appVersion} • Web &amp; Home Screen App
               </p>
             </div>
           </div>
@@ -209,7 +209,11 @@ export const AppInstallAndSyncModal: React.FC<AppInstallAndSyncModalProps> = ({
 
             <button
               type="button"
-              onClick={() => checkForOTAUpdateNow(onForceLiveSync)}
+              onClick={() =>
+                updateAvailable
+                  ? void applyUpdateNow()
+                  : void checkForOTAUpdateNow(onForceLiveSync)
+              }
               data-testid="check-ota-update-now-btn"
               className="w-full py-2.5 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-xs flex items-center justify-center gap-2 transition-colors"
             >
@@ -219,10 +223,12 @@ export const AppInstallAndSyncModal: React.FC<AppInstallAndSyncModalProps> = ({
                 }`}
               />
               <span>
-                {otaCheckStatus === 'CHECKING'
+                {updateAvailable
+                  ? 'New Update Ready — Tap to Refresh'
+                  : otaCheckStatus === 'CHECKING'
                   ? 'Refreshing Schedules & Standings...'
                   : otaCheckStatus === 'UP_TO_DATE'
-                  ? 'Schedules & Standings Up to Date'
+                  ? `Up to Date (v${appVersion})`
                   : otaCheckStatus === 'UPDATED'
                   ? 'Update Applied'
                   : 'Refresh All Sports Data Now'}

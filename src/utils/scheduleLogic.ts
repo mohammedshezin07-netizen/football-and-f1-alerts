@@ -12,14 +12,15 @@ import {
   TimeWindow,
 } from '../types/sports';
 import { F1_LOGOS } from '../data/logos';
+import { toStrictUTCDate } from '../services/apiClient';
 
 /**
  * Formats an ISO UTC timestamp into a 12-hour IST time string (e.g., "10:30 PM IST" or "01:30 AM IST")
  * using Intl.DateTimeFormat with timeZone: 'Asia/Kolkata'.
  */
 export function formatISOToIST12Hour(isoString: string): string {
-  const dateObj = new Date(isoString);
-  if (Number.isNaN(dateObj.getTime())) return '12:00 PM IST';
+  const dateObj = toStrictUTCDate(isoString);
+  if (Number.isNaN(dateObj.getTime())) return 'TBD';
 
   const parts = new Intl.DateTimeFormat('en-IN', {
     timeZone: 'Asia/Kolkata',
@@ -42,8 +43,8 @@ export const formatISOTo12HourIST = formatISOToIST12Hour;
  * using Intl.DateTimeFormat with timeZone: 'Asia/Kolkata'.
  */
 export function formatISOToISTDateLabel(isoString: string): string {
-  const dateObj = new Date(isoString);
-  if (Number.isNaN(dateObj.getTime())) return 'SUN, 08 NOV';
+  const dateObj = toStrictUTCDate(isoString);
+  if (Number.isNaN(dateObj.getTime())) return 'TBD';
 
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Kolkata',
@@ -52,22 +53,23 @@ export function formatISOToISTDateLabel(isoString: string): string {
     month: 'short',
   }).formatToParts(dateObj);
 
-  const dayName = (parts.find((p) => p.type === 'weekday')?.value ?? 'SUN').toUpperCase();
-  const dayNum = (parts.find((p) => p.type === 'day')?.value ?? '08').padStart(2, '0');
-  const monthName = (parts.find((p) => p.type === 'month')?.value ?? 'NOV').toUpperCase();
-  return `${dayName}, ${dayNum} ${monthName}`;
+  const dayName = (parts.find((p) => p.type === 'weekday')?.value ?? '').toUpperCase();
+  const dayNum = (parts.find((p) => p.type === 'day')?.value ?? '01').padStart(2, '0');
+  const monthName = (parts.find((p) => p.type === 'month')?.value ?? '').toUpperCase();
+  return dayName && monthName ? `${dayName}, ${dayNum} ${monthName}` : `${dayNum} ${monthName}`.trim();
 }
 
 /**
  * Converts any "HH:MM TZ" 24-hour label into 12-hour format "HH:MM AM/PM TZ" if not already 12-hour.
- * Preserves "TBD" when kickoff time is not yet declared by the league.
+ * Preserves "TBD" when kickoff time is not yet declared by the league and normalizes 24:00 midnight rollover.
  */
 export function ensure12HourTimeLabel(label: string): string {
   if (!label || /\bTBD\b|NOT DECLARED/i.test(label)) return 'TBD';
   if (/AM|PM/i.test(label)) return label;
   const match = label.match(/(\d{1,2}):(\d{2})\s*(.*)/);
   if (!match) return label;
-  const h24 = parseInt(match[1], 10);
+  const rawH24 = parseInt(match[1], 10);
+  const h24 = rawH24 >= 24 ? rawH24 % 24 : rawH24;
   const mins = match[2];
   const suffix = match[3] ? ` ${match[3].trim()}` : '';
   const period = h24 >= 12 ? 'PM' : 'AM';
@@ -363,13 +365,20 @@ export function evaluateF1SessionRuntimeStatus(
   session: F1Session,
   referenceNowMs: number = Date.now()
 ): 'UPCOMING' | 'LIVE' | 'COMPLETED' {
-  const startMs = new Date(session.startTimeISO).getTime();
+  const startMs = toStrictUTCDate(session.startTimeISO).getTime();
   if (Number.isNaN(startMs)) {
     return session.status || 'UPCOMING';
   }
   const durationMs = Math.max(30, session.durationMinutes || 60) * 60 * 1000;
   const endMs = startMs + durationMs;
+  const maxLiveWindowMs = Math.max(endMs, startMs + 4 * 60 * 60 * 1000);
 
+  if (referenceNowMs < startMs) {
+    return 'UPCOMING';
+  }
+  if (session.status === 'LIVE' && referenceNowMs <= maxLiveWindowMs) {
+    return 'LIVE';
+  }
   if (referenceNowMs > endMs) {
     return 'COMPLETED';
   }
@@ -699,7 +708,7 @@ export function filterF1Weekends(
         : w.timeWindow === timeWindow;
     if (!matchesWindow) return false;
 
-    const dedupKey = `${w.seasonYear || 2026}-r${w.round}-${w.circuitSvgId}`;
+    const dedupKey = `${w.seasonYear || 'curr'}-r${w.round}-${w.circuitSvgId}`;
     if (seenRounds.has(dedupKey)) return false;
     seenRounds.add(dedupKey);
     return true;
@@ -803,22 +812,32 @@ export function buildPrefetchEntry(
  * Formats an ISO UTC string into ICS timestamp format YYYYMMDDTHHMMSSZ
  */
 export function toICSTimestamp(isoString: string): string {
-  const date = new Date(isoString);
+  const date = toStrictUTCDate(isoString);
+  const safeDate = Number.isNaN(date.getTime()) ? new Date() : date;
   const pad = (n: number) => String(n).padStart(2, '0');
   return (
-    date.getUTCFullYear().toString() +
-    pad(date.getUTCMonth() + 1) +
-    pad(date.getUTCDate()) +
+    safeDate.getUTCFullYear().toString() +
+    pad(safeDate.getUTCMonth() + 1) +
+    pad(safeDate.getUTCDate()) +
     'T' +
-    pad(date.getUTCHours()) +
-    pad(date.getUTCMinutes()) +
-    pad(date.getUTCSeconds()) +
+    pad(safeDate.getUTCHours()) +
+    pad(safeDate.getUTCMinutes()) +
+    pad(safeDate.getUTCSeconds()) +
     'Z'
   );
 }
 
+function escapeICSText(input: string): string {
+  return String(input || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,');
+}
+
 /**
- * Generates an RFC 5545 .ics calendar payload for one or multiple sports events.
+ * Generates an RFC 5545 .ics calendar payload for one or multiple sports events
+ * with IST (Asia/Kolkata) timezone metadata and VALARM reminder.
  */
 export function generateICSContent(
   events: {
@@ -828,6 +847,7 @@ export function generateICSContent(
     location: string;
     startTimeISO: string;
     durationMinutes: number;
+    leadTimeMinutes?: number;
   }[]
 ): string {
   const lines = [
@@ -836,25 +856,45 @@ export function generateICSContent(
     'PRODID:-//APEX PITCH//IST Sports Companion//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
+    'X-WR-TIMEZONE:Asia/Kolkata',
+    'BEGIN:VTIMEZONE',
+    'TZID:Asia/Kolkata',
+    'BEGIN:STANDARD',
+    'TZOFFSETFROM:+0530',
+    'TZOFFSETTO:+0530',
+    'TZNAME:IST',
+    'DTSTART:19700101T000000',
+    'END:STANDARD',
+    'END:VTIMEZONE',
   ];
 
   for (const ev of events) {
-    const startMs = new Date(ev.startTimeISO).getTime();
-    const endISO = new Date(startMs + ev.durationMinutes * 60 * 1000).toISOString();
+    const startDate = toStrictUTCDate(ev.startTimeISO);
+    if (Number.isNaN(startDate.getTime())) continue;
+    const durationMin = Math.max(15, Number(ev.durationMinutes) || 90);
+    const endISO = new Date(startDate.getTime() + durationMin * 60 * 1000).toISOString();
+    const leadMin =
+      typeof ev.leadTimeMinutes === 'number' && Number.isFinite(ev.leadTimeMinutes) && ev.leadTimeMinutes >= 0
+        ? Math.round(ev.leadTimeMinutes)
+        : 15;
+    const istTimeLabel = formatISOToIST12Hour(startDate.toISOString());
+    const descriptionWithIST = ev.description?.includes('IST')
+      ? ev.description
+      : `${ev.description ? `${ev.description} | ` : ''}Start: ${istTimeLabel}`;
 
     lines.push(
       'BEGIN:VEVENT',
       `UID:${ev.id}@apexpitch.app`,
       `DTSTAMP:${toICSTimestamp(new Date().toISOString())}`,
-      `DTSTART:${toICSTimestamp(ev.startTimeISO)}`,
+      `DTSTART:${toICSTimestamp(startDate.toISOString())}`,
       `DTEND:${toICSTimestamp(endISO)}`,
-      `SUMMARY:${ev.title}`,
-      `DESCRIPTION:${ev.description}`,
-      `LOCATION:${ev.location}`,
+      `SUMMARY:${escapeICSText(ev.title)}`,
+      `DESCRIPTION:${escapeICSText(descriptionWithIST)}`,
+      `LOCATION:${escapeICSText(ev.location)}`,
       'BEGIN:VALARM',
-      'TRIGGER:-PT15M',
+      `TRIGGER:-PT${leadMin}M`,
       'ACTION:DISPLAY',
-      'DESCRIPTION:Event starting in 15 minutes!',
+      `DESCRIPTION:Event starting in ${leadMin} minutes!`,
       'END:VALARM',
       'END:VEVENT'
     );
@@ -865,7 +905,7 @@ export function generateICSContent(
 }
 
 /**
- * Generates a Google Calendar deep-link URL for a single match or F1 session.
+ * Generates a Google Calendar deep-link URL for a single match or F1 session locked to Asia/Kolkata.
  */
 export function generateGoogleCalendarUrl(event: {
   title: string;
@@ -874,9 +914,11 @@ export function generateGoogleCalendarUrl(event: {
   startTimeISO: string;
   durationMinutes: number;
 }): string {
-  const startMs = new Date(event.startTimeISO).getTime();
-  const endISO = new Date(startMs + event.durationMinutes * 60 * 1000).toISOString();
-  const dates = `${toICSTimestamp(event.startTimeISO)}/${toICSTimestamp(endISO)}`;
+  const startDate = toStrictUTCDate(event.startTimeISO);
+  const safeStartDate = Number.isNaN(startDate.getTime()) ? new Date() : startDate;
+  const durationMin = Math.max(15, Number(event.durationMinutes) || 90);
+  const endISO = new Date(safeStartDate.getTime() + durationMin * 60 * 1000).toISOString();
+  const dates = `${toICSTimestamp(safeStartDate.toISOString())}/${toICSTimestamp(endISO)}`;
 
   const params = new URLSearchParams({
     action: 'TEMPLATE',

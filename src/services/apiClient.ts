@@ -23,9 +23,20 @@ interface MemoryCacheItem<T = unknown> {
 
 const memoryCache = new Map<string, MemoryCacheItem>();
 const inFlightRequests = new Map<string, Promise<unknown>>();
+const blockedHostsUntil = new Map<string, number>();
+const HOST_COOLDOWN_MS = 10 * 60 * 1000; // 10 min circuit breaker for 403/429 hosts
+
+function getUrlHost(url: string): string {
+  try {
+    return new URL(url).host.toLowerCase();
+  } catch {
+    return '';
+  }
+}
 
 export function clearApiClientMemoryCache(): void {
   memoryCache.clear();
+  blockedHostsUntil.clear();
 }
 
 type RateLimitListener = (isRateLimited: boolean) => void;
@@ -74,10 +85,37 @@ export function isRateLimitRecoveryActive(): boolean {
  * Renders clean, readable times like "1:30 AM" or "7:30 PM" without repeating
  * "IST" or "ASIA/KOLKATA" on every card.
  */
+export const NEUTRAL_CLUB_CREST_FALLBACK =
+  'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ac/No_image_available.svg/240px-No_image_available.svg.png';
+
+/**
+ * Ensures any ISO-8601 API timestamp is strictly parsed as UTC (appending 'Z' if missing
+ * an explicit timezone offset) and handles midnight `24:00` rollovers cleanly.
+ */
+export function toStrictUTCDate(utcString: string): Date {
+  const trimmed = (utcString || '').trim();
+  if (!trimmed) return new Date(Number.NaN);
+
+  // Normalize "YYYY-MM-DDT24:MM(:SS)..." midnight rollover to next day 00:MM
+  const rolloverMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})T24:(\d{2})(?::(\d{2}))?(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$/i);
+  if (rolloverMatch) {
+    const [, y, m, d, min, sec = '00', ms = '', tz = 'Z'] = rolloverMatch;
+    const base = new Date(`${y}-${m}-${d}T00:${min}:${sec}${ms ? `.${ms}` : ''}${tz}`);
+    if (!Number.isNaN(base.getTime())) {
+      base.setUTCDate(base.getUTCDate() + 1);
+      return base;
+    }
+  }
+
+  const hasExplicitOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const normalized = trimmed.includes('T') && !hasExplicitOffset ? `${trimmed}Z` : trimmed;
+  return new Date(normalized);
+}
+
 export const formatIST = (utcString: string): string => {
-  const dateObj = new Date(utcString);
+  const dateObj = toStrictUTCDate(utcString);
   if (Number.isNaN(dateObj.getTime())) {
-    return '12:00 PM';
+    return 'TBD';
   }
   return new Intl.DateTimeFormat('en-IN', {
     timeZone: 'Asia/Kolkata',
@@ -104,13 +142,13 @@ export function formatSimpleCardTime(
   }
 
   if (fallbackISO) {
-    const d = new Date(fallbackISO);
+    const d = toStrictUTCDate(fallbackISO);
     if (!Number.isNaN(d.getTime())) {
       return formatIST(fallbackISO);
     }
   }
 
-  const asIsoDate = new Date(timeLabelOrISO);
+  const asIsoDate = toStrictUTCDate(timeLabelOrISO);
   if (
     timeLabelOrISO &&
     timeLabelOrISO.includes('T') &&
@@ -129,7 +167,8 @@ export function formatSimpleCardTime(
 
   const match24 = trimmed.match(/^(\d{1,2}):(\d{2})/);
   if (match24) {
-    const h24 = parseInt(match24[1], 10);
+    const rawH24 = parseInt(match24[1], 10);
+    const h24 = rawH24 >= 24 ? rawH24 % 24 : rawH24;
     const mins = match24[2];
     const period = h24 >= 12 ? 'PM' : 'AM';
     const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
@@ -140,18 +179,18 @@ export function formatSimpleCardTime(
 }
 
 export function formatISTDateShort(utcString: string): string {
-  const dateObj = new Date(utcString);
-  if (Number.isNaN(dateObj.getTime())) return 'TUE, 03 NOV';
+  const dateObj = toStrictUTCDate(utcString);
+  if (Number.isNaN(dateObj.getTime())) return 'TBD';
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Kolkata',
     weekday: 'short',
     day: '2-digit',
     month: 'short',
   }).formatToParts(dateObj);
-  const weekday = (parts.find((p) => p.type === 'weekday')?.value ?? 'SUN').toUpperCase();
+  const weekday = (parts.find((p) => p.type === 'weekday')?.value ?? '').toUpperCase();
   const day = (parts.find((p) => p.type === 'day')?.value ?? '01').padStart(2, '0');
-  const month = (parts.find((p) => p.type === 'month')?.value ?? 'NOV').toUpperCase();
-  return `${weekday}, ${day} ${month}`;
+  const month = (parts.find((p) => p.type === 'month')?.value ?? '').toUpperCase();
+  return weekday && month ? `${weekday}, ${day} ${month}` : `${day} ${month}`.trim();
 }
 
 /**
@@ -201,7 +240,7 @@ export function evaluateStrictEventStatus(
       ? nowMsArg
       : startTimeOrParams.nowMs) ?? Date.now();
 
-  const startMs = new Date(startTimeISO).getTime();
+  const startMs = toStrictUTCDate(startTimeISO).getTime();
   if (Number.isNaN(startMs)) return 'UPCOMING';
 
   const durationMs = (durationMinutes ?? 120) * 60 * 1000;
@@ -322,6 +361,14 @@ export async function fetchWithResilience<T>(
     return cached ?? options?.fallbackData ?? null;
   }
 
+  // 2b. Circuit breaker: if this host recently returned 403 (e.g. Jolpica WAF block), fail fast to cache
+  const host = getUrlHost(url);
+  const blockedUntil = host ? blockedHostsUntil.get(host) : undefined;
+  if (blockedUntil && Date.now() < blockedUntil) {
+    const cached = readPersistentSlice<T>(key);
+    return cached ?? options?.fallbackData ?? null;
+  }
+
   // 3. Deduplicate simultaneous in-flight requests to the same endpoint
   if (!forceRefresh && inFlightRequests.has(key)) {
     return (inFlightRequests.get(key) as Promise<T | null>);
@@ -346,14 +393,22 @@ export async function fetchWithResilience<T>(
       try {
         response = await attemptFetch(url);
       } catch {
-        // Automatic CORS / network fallback routing via clean public CORS proxy
+        // Automatic CORS / network fallback routing via clean public CORS proxy (only if host isn't blocked)
         const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`;
         response = await attemptFetch(proxyUrl);
       }
 
+      if (response.status === 403) {
+        if (host) {
+          blockedHostsUntil.set(host, Date.now() + HOST_COOLDOWN_MS);
+        }
+        const cached = readPersistentSlice<T>(key);
+        return cached ?? options?.fallbackData ?? null;
+      }
+
       if (response.status === 429) {
         // Single short backoff retry on HTTP 429 before falling back to cache
-        await new Promise((res) => setTimeout(res, 550));
+        await new Promise((res) => setTimeout(res, 450));
         try {
           response = await attemptFetch(url);
         } catch {
@@ -373,7 +428,19 @@ export async function fetchWithResilience<T>(
         return cached ?? options?.fallbackData ?? null;
       }
 
-      const json = (await response.json()) as T;
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      if (contentType && !contentType.includes('json') && !contentType.includes('text/plain')) {
+        const cached = readPersistentSlice<T>(key);
+        return cached ?? options?.fallbackData ?? null;
+      }
+
+      const rawText = await response.text();
+      if (!rawText || rawText.trim().startsWith('<')) {
+        const cached = readPersistentSlice<T>(key);
+        return cached ?? options?.fallbackData ?? null;
+      }
+
+      const json = JSON.parse(rawText) as T;
       setRateLimitStatus(false);
 
       const item: MemoryCacheItem<T> = {

@@ -3,13 +3,11 @@ import { COMPETITION_LOGOS, FOOTBALL_CLUB_LOGOS, GP_FLAGS } from '../data/logos'
 import {
   evaluateStrictEventStatus,
   fetchWithResilience,
+  NEUTRAL_CLUB_CREST_FALLBACK,
+  toStrictUTCDate,
   TTL_LIVE_MS,
   TTL_SCHEDULE_ROSTER_MS,
 } from '../services/apiClient';
-
-const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
-const NEUTRAL_CLUB_CREST_FALLBACK =
-  'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ac/No_image_available.svg/240px-No_image_available.svg.png';
 
 export interface NormalizedClubTeam {
   id: string;
@@ -24,38 +22,35 @@ function toISTDateTimeLabels(isoString: string): {
   istDateLabel: string;
   istTimeLabel: string;
 } {
-  const utcMs = new Date(isoString).getTime();
-  const istDate = new Date(utcMs + IST_OFFSET_MS);
+  const dateObj = toStrictUTCDate(isoString);
+  if (Number.isNaN(dateObj.getTime())) {
+    return { istDateLabel: 'TBD', istTimeLabel: 'TBD' };
+  }
 
-  const days = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
-  const months = [
-    'JAN',
-    'FEB',
-    'MAR',
-    'APR',
-    'MAY',
-    'JUN',
-    'JUL',
-    'AUG',
-    'SEP',
-    'OCT',
-    'NOV',
-    'DEC',
-  ];
+  const dateParts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+  }).formatToParts(dateObj);
+  const dayName = (dateParts.find((p) => p.type === 'weekday')?.value ?? '').toUpperCase();
+  const dayNum = (dateParts.find((p) => p.type === 'day')?.value ?? '01').padStart(2, '0');
+  const monthName = (dateParts.find((p) => p.type === 'month')?.value ?? '').toUpperCase();
 
-  const dayName = days[istDate.getUTCDay()];
-  const dayNum = String(istDate.getUTCDate()).padStart(2, '0');
-  const monthName = months[istDate.getUTCMonth()];
-
-  let hours = istDate.getUTCHours();
-  const mins = String(istDate.getUTCMinutes()).padStart(2, '0');
-  const ampm = hours >= 12 ? 'PM' : 'AM';
-  hours = hours % 12;
-  if (hours === 0) hours = 12;
-  const hourStr = String(hours).padStart(2, '0');
+  const timeParts = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  }).formatToParts(dateObj);
+  const hourStr = (timeParts.find((p) => p.type === 'hour')?.value ?? '12').padStart(2, '0');
+  const mins = (timeParts.find((p) => p.type === 'minute')?.value ?? '00').padStart(2, '0');
+  const ampm = (timeParts.find((p) => p.type === 'dayPeriod')?.value ?? 'AM').toUpperCase().includes('P')
+    ? 'PM'
+    : 'AM';
 
   return {
-    istDateLabel: `${dayName}, ${dayNum} ${monthName}`,
+    istDateLabel: dayName && monthName ? `${dayName}, ${dayNum} ${monthName}` : `${dayNum} ${monthName}`.trim(),
     istTimeLabel: `${hourStr}:${mins} ${ampm} IST`,
   };
 }
@@ -306,7 +301,7 @@ export async function syncRealSportsData(
         const parsedWeekends: F1Weekend[] = upcomingRaces.map((r, idx) => {
           const circuitId = r.Circuit?.circuitId || 'interlagos';
           const meta = CIRCUIT_TRACK_META[circuitId] || CIRCUIT_TRACK_META.interlagos;
-          const roundNum = Number(r.round) || 21;
+          const roundNum = Number(r.round) || idx + 1;
 
           const buildSession = (
             idSuffix: string,
@@ -399,7 +394,7 @@ export async function syncRealSportsData(
           const firstDate = sessions[0]?.istDateLabel.split(', ')[1] || '01 NOV';
           const lastDate =
             sessions[sessions.length - 1]?.istDateLabel.split(', ')[1] || '03 NOV';
-          const raceYear = (new Date(gpIso).getUTCFullYear() || 2026) as 2025 | 2026 | 2027;
+          const raceYear = toStrictUTCDate(gpIso).getUTCFullYear() || new Date(referenceNowMs).getUTCFullYear();
           const raceStartMs = new Date(gpIso).getTime();
           const daysUntilRace = (raceStartMs - referenceNowMs) / (24 * 60 * 60 * 1000);
 
@@ -618,7 +613,7 @@ export async function syncRealSportsData(
             ? 'FT'
             : undefined;
 
-        const kickoffMs = new Date(iso).getTime();
+        const kickoffMs = toStrictUTCDate(iso).getTime();
         const diffDays = (kickoffMs - referenceNowMs) / (24 * 60 * 60 * 1000);
         const timeWindow: FootballMatch['timeWindow'] =
           computedStatus === 'FINAL' && diffDays < -1
@@ -634,7 +629,7 @@ export async function syncRealSportsData(
           if (
             existingMatch.homeTeam.code === homeTeam.code &&
             existingMatch.awayTeam.code === awayTeam.code &&
-            Math.abs(new Date(existingMatch.startTimeISO).getTime() - kickoffMs) <=
+            Math.abs(toStrictUTCDate(existingMatch.startTimeISO).getTime() - kickoffMs) <=
               36 * 60 * 60 * 1000
           ) {
             targetId = existingId;
@@ -663,8 +658,8 @@ export async function syncRealSportsData(
           timeWindow,
           liveStatus: computedStatus,
           liveMinute,
-          homeScore: homeScore ?? existingMatch?.homeScore,
-          awayScore: awayScore ?? existingMatch?.awayScore,
+          homeScore: homeScore !== undefined ? homeScore : existingMatch?.homeScore,
+          awayScore: awayScore !== undefined ? awayScore : existingMatch?.awayScore,
           prefetchMeta: existingMatch?.prefetchMeta || {
             referee: 'Official Match Referee',
             weather: '16°C Clear',

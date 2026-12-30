@@ -275,16 +275,17 @@ export function enforceFootballMatchMiddlewareValidation(
 
   const startMs = new Date(match.startTimeISO).getTime();
   const startYear = new Date(match.startTimeISO).getUTCFullYear();
+  const refYear = new Date(referenceNowMs).getUTCFullYear();
 
-  // 1. Sanity check against current 2025/2026 season calendar year
-  if (Number.isNaN(startMs) || startYear < 2025 || startYear > 2027) {
+  // 1. Sanity check against dynamic rolling season calendar window [refYear - 3, refYear + 2]
+  if (Number.isNaN(startMs) || startYear < refYear - 3 || startYear > refYear + 2) {
     const logEntry = recordValidationMiddlewareLog({
       source: 'SANITY_CALENDAR',
       category: 'CALENDAR_DATE_MISMATCH',
       entityId: match.id || 'unknown_match',
       field: 'startTimeISO',
       apiValue: match.startTimeISO,
-      expectedOrFallbackValue: staticFallback?.startTimeISO || '2026 Season Calendar Window',
+      expectedOrFallbackValue: staticFallback?.startTimeISO || `${refYear} Season Calendar Window`,
       resolution: staticFallback
         ? 'Forced fallback to verified static seed fixture due to out-of-calendar kickoff date.'
         : 'Flagged out-of-calendar football match date.',
@@ -363,24 +364,32 @@ export function enforceF1WeekendMiddlewareValidation(
   referenceNowMs: number = Date.now(),
   onDiscrepancy?: (entry: ValidationMiddlewareLogEntry) => void
 ): F1Weekend {
-  // Match against static seed weekend by ID or circuitSvgId
+  const refYear = new Date(referenceNowMs).getUTCFullYear();
+  const weekendYear = weekend.seasonYear ?? (weekend.sessions?.[0] ? new Date(weekend.sessions[0].startTimeISO).getUTCFullYear() : refYear);
+  const is2026Season = weekendYear === 2026;
+
+  // Match against static seed weekend by ID or circuitSvgId (only within the same season year)
   const staticSeedWeekend = F1_WEEKENDS.find(
-    (w) => w.id === weekend.id || w.circuitSvgId === weekend.circuitSvgId
+    (w) =>
+      w.id === weekend.id ||
+      ((w.seasonYear ?? 2026) === weekendYear && w.circuitSvgId === weekend.circuitSvgId)
   );
 
-  // Determine canonical 2026 round number from circuitSvgId or id if off-by-one
-  const svgToCanonicalRound: Record<string, number> = {
-    interlagos: 21,
-    vegas: 22,
-    lusail: 23,
-    yas_marina: 24,
-  };
+  // Determine canonical 2026 round number from circuitSvgId or id ONLY for 2026 season
+  const svgToCanonicalRound: Record<string, number> = is2026Season
+    ? {
+        interlagos: 21,
+        vegas: 22,
+        lusail: 23,
+        yas_marina: 24,
+      }
+    : {};
   const expectedRound =
     svgToCanonicalRound[weekend.circuitSvgId] ||
     staticSeedWeekend?.round ||
     weekend.round;
 
-  const sanityEntry = SANITY_CHECK_2026_F1_CALENDAR[expectedRound];
+  const sanityEntry = is2026Season ? SANITY_CHECK_2026_F1_CALENDAR[expectedRound] : undefined;
   let resolvedRound = weekend.round;
   let resolvedDateRangePill = weekend.dateRangePill || weekend.dateRangeLabel;
   let resolvedTimeWindow = weekend.timeWindow;
@@ -407,7 +416,11 @@ export function enforceF1WeekendMiddlewareValidation(
     if (!resolvedHostName) {
       resolvedHostName = sanityEntry.hostName;
     }
-    if (weekend.timeWindow !== sanityEntry.expectedTimeWindow && sanityEntry.round >= 21) {
+    if (
+      refYear === 2026 &&
+      weekend.timeWindow !== sanityEntry.expectedTimeWindow &&
+      sanityEntry.round >= 21
+    ) {
       resolvedTimeWindow = sanityEntry.expectedTimeWindow;
     }
   }
@@ -423,10 +436,10 @@ export function enforceF1WeekendMiddlewareValidation(
 
     let resolvedSession = { ...session };
 
-    // If session date year is not 2026 or date is invalid, fall back to static session
+    // If session date is invalid or wildly out of rolling bounds, fall back to static session
     const sessionStartMs = new Date(session.startTimeISO).getTime();
     const sessionYear = new Date(session.startTimeISO).getUTCFullYear();
-    if ((Number.isNaN(sessionStartMs) || sessionYear !== 2026) && staticSession) {
+    if ((Number.isNaN(sessionStartMs) || sessionYear < refYear - 5 || sessionYear > refYear + 3) && staticSession) {
       const logEntry = recordValidationMiddlewareLog({
         source: 'OPENF1',
         category: 'CALENDAR_DATE_MISMATCH',
@@ -434,7 +447,7 @@ export function enforceF1WeekendMiddlewareValidation(
         field: 'startTimeISO',
         apiValue: session.startTimeISO,
         expectedOrFallbackValue: staticSession.startTimeISO,
-        resolution: `Session ${session.id} date conflicted with 2026 F1 calendar; fell back to verified static session schedule.`,
+        resolution: `Session ${session.id} date conflicted with F1 calendar bounds; fell back to verified static session schedule.`,
       });
       onDiscrepancy?.(logEntry);
       resolvedSession = { ...staticSession };
@@ -444,9 +457,10 @@ export function enforceF1WeekendMiddlewareValidation(
     const exactDurationMs =
       Math.max(30, resolvedSession.durationMinutes || 60) * 60 * 1000;
     const exactEndMs = exactStartMs + exactDurationMs;
+    const maxLiveEndMs = Math.max(exactEndMs, exactStartMs + 4 * 60 * 60 * 1000);
 
     // Strip 'LIVE' status if session is in the future or has already finished
-    if (resolvedSession.status === 'LIVE' && !windowCheck.withinWindow) {
+    if (resolvedSession.status === 'LIVE' && !windowCheck.withinWindow && referenceNowMs > maxLiveEndMs) {
       const fallbackStatus: 'UPCOMING' | 'COMPLETED' = windowCheck.isFuture
         ? 'UPCOMING'
         : 'COMPLETED';
@@ -463,6 +477,25 @@ export function enforceF1WeekendMiddlewareValidation(
       });
       onDiscrepancy?.(logEntry);
       resolvedSession.status = fallbackStatus;
+    } else if (resolvedSession.status === 'LIVE' && windowCheck.isFuture) {
+      const logEntry = recordValidationMiddlewareLog({
+        source: 'OPENF1',
+        category: 'FUTURE_LIVE_STRIPPED',
+        entityId: resolvedSession.id,
+        field: 'status',
+        apiValue: 'LIVE',
+        expectedOrFallbackValue: 'UPCOMING',
+        resolution: `Stripped invalid 'LIVE' status from future F1 session ${resolvedSession.id}.`,
+      });
+      onDiscrepancy?.(logEntry);
+      resolvedSession.status = 'UPCOMING';
+    } else if (
+      resolvedSession.status === 'LIVE' &&
+      !Number.isNaN(exactStartMs) &&
+      referenceNowMs >= exactStartMs &&
+      referenceNowMs <= maxLiveEndMs
+    ) {
+      resolvedSession.status = 'LIVE';
     } else if (!Number.isNaN(exactEndMs) && referenceNowMs > exactEndMs) {
       resolvedSession.status = 'COMPLETED';
     } else if (

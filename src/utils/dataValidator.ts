@@ -92,24 +92,35 @@ export function validateFootballStandingRowMath(
   }
 
   // 1. Verify gamesPlayed === wins + draws + losses
+  let resolvedPlayed = played;
   if (played !== won + drawn + lost) {
-    errors.push(
-      `${row.teamName}: gamesPlayed (${played}) !== wins (${won}) + draws (${drawn}) + losses (${lost})`
-    );
+    if (options?.sanitizeMissingFields) {
+      resolvedPlayed = won + drawn + lost;
+    } else {
+      errors.push(
+        `${row.teamName}: gamesPlayed (${played}) !== wins (${won}) + draws (${drawn}) + losses (${lost})`
+      );
+    }
   }
 
   // 2. Verify goalDifference === goalsFor - goalsAgainst
   const expectedGD = goalsFor - goalsAgainst;
+  let resolvedGD = row.goalDifference;
   if (parsedGD !== expectedGD) {
-    errors.push(
-      `${row.teamName}: goalDifference (${parsedGD}) !== goalsFor (${goalsFor}) - goalsAgainst (${goalsAgainst})`
-    );
+    if (options?.sanitizeMissingFields) {
+      resolvedGD = expectedGD > 0 ? `+${expectedGD}` : `${expectedGD}`;
+    } else {
+      errors.push(
+        `${row.teamName}: goalDifference (${parsedGD}) !== goalsFor (${goalsFor}) - goalsAgainst (${goalsAgainst})`
+      );
+    }
   }
 
   // 3. Verify points === (wins * 3) + draws (unless official league point deduction exists)
   const expectedRawPoints = won * 3 + drawn;
   let deduction = Number(row.deductionPoints || 0);
   let deductionNote = row.deductionNote;
+  let resolvedPoints = points;
   const hasOfficialDeduction =
     deduction > 0 || Boolean(deductionNote && deductionNote.trim().length > 0);
 
@@ -124,15 +135,27 @@ export function validateFootballStandingRowMath(
       deduction = inferredDeduction;
       deductionNote = `Official league deduction (-${inferredDeduction} pts)`;
     } else if (!hasOfficialDeduction || points !== expectedRawPoints - deduction) {
-      errors.push(
-        `${row.teamName}: points (${points}) !== (wins * 3) + draws (${expectedRawPoints})`
-      );
+      if (options?.sanitizeMissingFields && inferredDeduction < 0) {
+        // Self-heal impossible excess points back to W*3 + D - deduction
+        resolvedPoints = Math.max(0, expectedRawPoints - deduction);
+      } else if (!options?.sanitizeMissingFields) {
+        errors.push(
+          `${row.teamName}: points (${points}) !== (wins * 3) + draws (${expectedRawPoints})`
+        );
+      } else {
+        // Record large deduction note without discarding valid club row
+        deduction = Math.max(0, inferredDeduction);
+        deductionNote = deductionNote || `Adjusted points (${inferredDeduction > 0 ? `-${inferredDeduction}` : `+${Math.abs(inferredDeduction)}`} pts)`;
+      }
     }
   }
 
   const sanitizedRow: FootballStandingRow = {
     ...row,
     teamLogo: resolvedLogo,
+    played: resolvedPlayed,
+    goalDifference: resolvedGD,
+    points: resolvedPoints,
     deductionPoints: deduction > 0 ? deduction : row.deductionPoints,
     deductionNote: deductionNote || row.deductionNote,
   };
@@ -214,7 +237,7 @@ export function validateFootballLeagueTable(
     }
   }
 
-  if (validatedRows.length === 0 || (errors.length > 0 && validatedRows.length < Math.min(4, sortedRows.length))) {
+  if (validatedRows.length === 0) {
     return {
       valid: false,
       errors,
@@ -223,7 +246,7 @@ export function validateFootballLeagueTable(
   }
 
   return {
-    valid: errors.length === 0,
+    valid: validatedRows.length > 0 && (errors.length === 0 || validatedRows.length >= Math.min(4, sortedRows.length)),
     errors,
     table: {
       ...table,

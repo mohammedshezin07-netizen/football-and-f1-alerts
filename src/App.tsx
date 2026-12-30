@@ -78,6 +78,7 @@ import {
   WakeUpAlertOverlay,
 } from './components/AlarmModalAndDrawers';
 import { AppInstallAndSyncModal } from './components/AppInstallAndSyncModal';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   cancelSamsungMatchAlarm,
   setSamsungMatchAlarm,
@@ -96,9 +97,9 @@ const STORAGE_KEYS = {
   PLAYER_STATS_CACHE: 'apex_pitch_verified_v5_player_stats',
   DRIVER_STATS_CACHE: 'apex_pitch_verified_v5_driver_stats',
   LAST_SYNC_IST: 'apex_pitch_verified_v5_last_sync_ist',
-  MATCHES_DATA: 'apex_pitch_verified_v5_matches_data_v15',
-  FOOTBALL_STANDINGS_DATA: 'apex_pitch_verified_v5_football_standings',
-  F1_WEEKENDS_DATA: 'apex_pitch_verified_v5_f1_weekends_data_v15',
+  MATCHES_DATA: 'apex_pitch_verified_v5_matches_data_v16',
+  FOOTBALL_STANDINGS_DATA: 'apex_pitch_verified_v5_football_standings_v16',
+  F1_WEEKENDS_DATA: 'apex_pitch_verified_v5_f1_weekends_data_v16',
   CLASH_SETTINGS: 'apex_pitch_verified_v5_clash_settings',
 };
 
@@ -184,6 +185,7 @@ function applyDocumentThemeClass(isDarkTheme: boolean): void {
 }
 
 export default function App() {
+  const { updateAvailable, applyUpdateNow } = usePWAInstall();
   const [activeTab, setActiveTab] = useState<ActiveTab>('SCHEDULE');
   const [showInstallAndSyncModal, setShowInstallAndSyncModal] = useState<boolean>(false);
   const [isDark, setIsDark] = useState<boolean>(() => {
@@ -316,6 +318,68 @@ export default function App() {
   } | null>(null);
 
   const mainScrollRef = useRef<HTMLElement | null>(null);
+  const pollingInFlightRef = useRef<boolean>(false);
+  const latestSyncStateRef = useRef({ matches, f1Weekends, liveF1 });
+  latestSyncStateRef.current = { matches, f1Weekends, liveF1 };
+
+  const applyVerifiedLiveFootballUpdate = useCallback(
+    (syncedMatches: FootballMatch[]) => {
+      const isValidScore = (v: unknown): v is number =>
+        typeof v === 'number' && !Number.isNaN(v);
+
+      const activeOrRecentMatch =
+        syncedMatches.find((m) => m.liveStatus === 'LIVE') ||
+        syncedMatches.find(
+          (m) =>
+            m.liveStatus === 'FINAL' &&
+            isValidScore(m.homeScore) &&
+            isValidScore(m.awayScore)
+        );
+
+      if (!activeOrRecentMatch) return;
+
+      const parsedMin = parseInt(
+        String(activeOrRecentMatch.liveMinute || '90').replace(/\D/g, ''),
+        10
+      );
+      const rawMinuteStr = String(activeOrRecentMatch.liveMinute || '').toUpperCase();
+      const mappedStatus: LiveFootballState['status'] =
+        activeOrRecentMatch.liveStatus === 'LIVE'
+          ? rawMinuteStr.includes('HT') || rawMinuteStr.includes('HALF TIME')
+            ? 'HT'
+            : 'LIVE 2ND HALF'
+          : 'FT';
+
+      setLiveFootball((prev) => ({
+        ...prev,
+        id: activeOrRecentMatch.id,
+        competition: activeOrRecentMatch.competition,
+        competitionLogo: activeOrRecentMatch.competitionLogo,
+        venue: activeOrRecentMatch.venue,
+        minute: Number.isNaN(parsedMin) ? prev.minute : parsedMin,
+        status: mappedStatus,
+        homeTeam: {
+          ...prev.homeTeam,
+          name: activeOrRecentMatch.homeTeam.name,
+          code: activeOrRecentMatch.homeTeam.code,
+          logo: activeOrRecentMatch.homeTeam.logo,
+          score: isValidScore(activeOrRecentMatch.homeScore)
+            ? activeOrRecentMatch.homeScore
+            : prev.homeTeam.score,
+        },
+        awayTeam: {
+          ...prev.awayTeam,
+          name: activeOrRecentMatch.awayTeam.name,
+          code: activeOrRecentMatch.awayTeam.code,
+          logo: activeOrRecentMatch.awayTeam.logo,
+          score: isValidScore(activeOrRecentMatch.awayScore)
+            ? activeOrRecentMatch.awayScore
+            : prev.awayTeam.score,
+        },
+      }));
+    },
+    []
+  );
 
   // Scroll to top when switching main navigation tabs
   useEffect(() => {
@@ -439,46 +503,7 @@ export default function App() {
       .then((verified) => {
         if (cancelled) return;
         setMatches(verified.matches);
-        const activeOrRecentMatch =
-          verified.matches.find((m) => m.liveStatus === 'LIVE') ||
-          verified.matches.find(
-            (m) =>
-              m.liveStatus === 'FINAL' &&
-              typeof m.homeScore === 'number' &&
-              typeof m.awayScore === 'number'
-          );
-        if (activeOrRecentMatch) {
-          const parsedMin = parseInt(
-            String(activeOrRecentMatch.liveMinute || '90').replace(/\D/g, ''),
-            10
-          );
-          setLiveFootball((prev) => ({
-            ...prev,
-            id: activeOrRecentMatch.id,
-            competition: activeOrRecentMatch.competition,
-            competitionLogo: activeOrRecentMatch.competitionLogo,
-            venue: activeOrRecentMatch.venue,
-            minute: Number.isNaN(parsedMin) ? prev.minute : parsedMin,
-            status:
-              activeOrRecentMatch.liveStatus === 'LIVE'
-                ? 'LIVE 2ND HALF'
-                : 'FT',
-            homeTeam: {
-              ...prev.homeTeam,
-              name: activeOrRecentMatch.homeTeam.name,
-              code: activeOrRecentMatch.homeTeam.code,
-              logo: activeOrRecentMatch.homeTeam.logo,
-              score: activeOrRecentMatch.homeScore ?? prev.homeTeam.score,
-            },
-            awayTeam: {
-              ...prev.awayTeam,
-              name: activeOrRecentMatch.awayTeam.name,
-              code: activeOrRecentMatch.awayTeam.code,
-              logo: activeOrRecentMatch.awayTeam.logo,
-              score: activeOrRecentMatch.awayScore ?? prev.awayTeam.score,
-            },
-          }));
-        }
+        applyVerifiedLiveFootballUpdate(verified.matches);
         if (verified.footballLeagueTables.some((t) => t.rows.length > 0)) {
           setFootballLeagueTables(verified.footballLeagueTables);
         }
@@ -496,10 +521,18 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [isOnline]);
+  }, [isOnline, applyVerifiedLiveFootballUpdate]);
 
   const handleSyncLiveSportsApi = useCallback(async () => {
-    if (!isOnline) return;
+    if (!isOnline) {
+      setPushBanner({
+        sport: 'FOOTBALL',
+        title: 'Offline Mode Active',
+        message: 'Reconnect to the internet to refresh live scores and standings.',
+        timestampIST: formatISTClock(),
+      });
+      return;
+    }
     setIsSyncingLiveApi(true);
     try {
       const [verified, rosterSync, santosSync] = await Promise.all([
@@ -514,46 +547,7 @@ export default function App() {
       ]);
 
       setMatches(verified.matches);
-      const activeOrRecentMatch =
-        verified.matches.find((m) => m.liveStatus === 'LIVE') ||
-        verified.matches.find(
-          (m) =>
-            m.liveStatus === 'FINAL' &&
-            typeof m.homeScore === 'number' &&
-            typeof m.awayScore === 'number'
-        );
-      if (activeOrRecentMatch) {
-        const parsedMin = parseInt(
-          String(activeOrRecentMatch.liveMinute || '90').replace(/\D/g, ''),
-          10
-        );
-        setLiveFootball((prev) => ({
-          ...prev,
-          id: activeOrRecentMatch.id,
-          competition: activeOrRecentMatch.competition,
-          competitionLogo: activeOrRecentMatch.competitionLogo,
-          venue: activeOrRecentMatch.venue,
-          minute: Number.isNaN(parsedMin) ? prev.minute : parsedMin,
-          status:
-            activeOrRecentMatch.liveStatus === 'LIVE'
-              ? 'LIVE 2ND HALF'
-              : 'FT',
-          homeTeam: {
-            ...prev.homeTeam,
-            name: activeOrRecentMatch.homeTeam.name,
-            code: activeOrRecentMatch.homeTeam.code,
-            logo: activeOrRecentMatch.homeTeam.logo,
-            score: activeOrRecentMatch.homeScore ?? prev.homeTeam.score,
-          },
-          awayTeam: {
-            ...prev.awayTeam,
-            name: activeOrRecentMatch.awayTeam.name,
-            code: activeOrRecentMatch.awayTeam.code,
-            logo: activeOrRecentMatch.awayTeam.logo,
-            score: activeOrRecentMatch.awayScore ?? prev.awayTeam.score,
-          },
-        }));
-      }
+      applyVerifiedLiveFootballUpdate(verified.matches);
       if (santosSync.footballLeagueTables.some((t) => t.rows.length > 0)) {
         setFootballLeagueTables(santosSync.footballLeagueTables);
       } else if (verified.footballLeagueTables.some((t) => t.rows.length > 0)) {
@@ -578,61 +572,94 @@ export default function App() {
         message: `Synced ${verified.matches.length} Football fixtures & ${verified.f1Weekends.length} Formula 1 race weekends in IST.`,
         timestampIST: verified.lastVerifiedIST,
       });
+    } catch {
+      setPushBanner({
+        sport: 'FOOTBALL',
+        title: 'Live Sync Temporarily Unavailable',
+        message: 'Serving cached verified data while upstream APIs recover.',
+        timestampIST: formatISTClock(),
+      });
     } finally {
       setIsSyncingLiveApi(false);
     }
-  }, [isOnline]);
+  }, [isOnline, applyVerifiedLiveFootballUpdate]);
+
+  // Lightweight 30-second client-side status re-evaluator (0 network reqs)
+  // so UPCOMING -> LIVE -> FINAL transitions stay fresh between polls.
+  const [, setClockTick] = useState<number>(0);
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setClockTick((t) => (t + 1) % 1_000_000);
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Smart Background Live Polling Gatekeeper:
   // Polls every 45 seconds ONLY when at least one match or F1 session is verified as 'LIVE'.
   // Remains at 0 req/s when no event is live.
-  useEffect(() => {
-    if (!isOnline) return;
-    const candidateEvents = [
-      ...matches.map((m) => ({
-        startTimeISO: m.startTimeISO,
-        durationMinutes: m.durationMinutes ?? 115,
+  const hasAnyVerifiedLiveEvent = shouldActivateLivePolling([
+    ...matches.map((m) => ({
+      startTimeISO: m.startTimeISO,
+      durationMinutes: m.durationMinutes ?? 115,
+      apiState:
+        m.liveStatus === 'LIVE'
+          ? 'in'
+          : m.liveStatus === 'FINAL'
+          ? 'post'
+          : 'pre',
+    })),
+    ...f1Weekends.flatMap((w) =>
+      w.sessions.map((s) => ({
+        startTimeISO: s.startTimeISO,
+        durationMinutes: s.durationMinutes ?? 90,
         apiState:
-          m.liveStatus === 'LIVE'
+          s.status === 'LIVE'
             ? 'in'
-            : m.liveStatus === 'FINAL'
+            : s.status === 'COMPLETED'
             ? 'post'
             : 'pre',
-      })),
-      ...f1Weekends.flatMap((w) =>
-        w.sessions.map((s) => ({
-          startTimeISO: s.startTimeISO,
-          durationMinutes: s.durationMinutes ?? 90,
-          apiState:
-            s.status === 'LIVE'
-              ? 'in'
-              : s.status === 'COMPLETED'
-              ? 'post'
-              : 'pre',
-        }))
-      ),
-    ];
+      }))
+    ),
+  ]);
 
-    if (!shouldActivateLivePolling(candidateEvents)) {
+  useEffect(() => {
+    if (!isOnline || !hasAnyVerifiedLiveEvent) {
       return;
     }
 
     const timer = window.setInterval(() => {
-      void verifyAndSyncSportsData({
-        fallbackMatches: matches,
-        fallbackF1Weekends: f1Weekends,
-        fallbackLiveF1: liveF1,
+      if (pollingInFlightRef.current) return;
+      pollingInFlightRef.current = true;
+      const snapshot = latestSyncStateRef.current;
+
+      verifyAndSyncSportsData({
+        fallbackMatches: snapshot.matches,
+        fallbackF1Weekends: snapshot.f1Weekends,
+        fallbackLiveF1: snapshot.liveF1,
         forceRefresh: true,
-      }).then((verified) => {
-        setMatches(verified.matches);
-        setF1Weekends(verified.f1Weekends);
-        setLiveF1(verified.liveF1);
-        setLastSyncedAtIST(verified.lastVerifiedIST);
-      });
+      })
+        .then((verified) => {
+          setMatches(verified.matches);
+          applyVerifiedLiveFootballUpdate(verified.matches);
+          if (verified.footballLeagueTables.some((t) => t.rows.length > 0)) {
+            setFootballLeagueTables(verified.footballLeagueTables);
+          }
+          setF1Weekends(verified.f1Weekends);
+          setLiveF1(verified.liveF1);
+          setLiveApiSources(verified.sources);
+          setLastSyncedAtIST(verified.lastVerifiedIST);
+          writeStorage(STORAGE_KEYS.LAST_SYNC_IST, verified.lastVerifiedIST);
+        })
+        .catch(() => {
+          // Silent cache fallback during transient polling failure
+        })
+        .finally(() => {
+          pollingInFlightRef.current = false;
+        });
     }, 45_000);
 
     return () => window.clearInterval(timer);
-  }, [isOnline, matches, f1Weekends, liveF1]);
+  }, [isOnline, hasAnyVerifiedLiveEvent, applyVerifiedLiveFootballUpdate]);
 
   const handleRegisterPrefetchedEntries = useCallback(
     (entries: PrefetchCacheEntry[]) => {
@@ -1138,6 +1165,18 @@ export default function App() {
           onOpenInstallAndSyncModal={() => setShowInstallAndSyncModal(true)}
         />
 
+        {/* In-App PWA Auto-Update Banner (appears when a new SW build is ready) */}
+        {updateAvailable && (
+          <button
+            type="button"
+            onClick={() => void applyUpdateNow()}
+            data-testid="pwa-update-ready-banner"
+            className="shrink-0 w-full px-4 py-2 bg-emerald-500 text-[#0A0A0C] text-xs font-extrabold tracking-tight flex items-center justify-center gap-2 hover:bg-emerald-400 transition-colors cursor-pointer"
+          >
+            <span>New Update Ready — Tap to Refresh</span>
+          </button>
+        )}
+
         {/* In-App Push Notification Banner */}
         <InAppPushBanner
           banner={pushBanner}
@@ -1220,8 +1259,18 @@ export default function App() {
               armedAlarms={armedAlarms}
               onRemoveAlarm={handleRemoveAlarm}
               onTriggerTestAlarmOverlay={(alarm) => {
-                const chosen =
-                  alarm || armedAlarms[0] || INITIAL_ARMED_ALARMS[0];
+                const chosen: ArmedAlarm = alarm || armedAlarms[0] || {
+                  id: 'test-alarm-preview',
+                  sport: 'F1',
+                  title: 'APEX // PITCH Alarm Test',
+                  subtitle: 'Audio & wake-up alert verification',
+                  eventStartTimeISO: new Date().toISOString(),
+                  istTimeLabel: formatISTClock(),
+                  leadTimeMinutes: 0,
+                  soundProfile: 'F1_PIT_SIREN',
+                  customLabel: 'APEX // PITCH Test Alert',
+                  createdAtISO: new Date().toISOString(),
+                };
                 playAlarmAudio(chosen.soundProfile);
                 setActiveWakeUpAlert(chosen);
               }}

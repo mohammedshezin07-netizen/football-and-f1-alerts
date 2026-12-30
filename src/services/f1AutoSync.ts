@@ -24,6 +24,11 @@ import {
   getDataDiscrepancyLogs,
   logDataDiscrepancy,
 } from './sportsApi';
+import {
+  crossVerifyF1StandingsWithOpenF1,
+  fetchESPNF1Calendar,
+  fetchESPNF1Standings,
+} from './crossVerify';
 
 /**
  * ============================================================================
@@ -86,7 +91,7 @@ export function upgradeOpenF1HeadshotUrl(rawUrl: string | undefined, driverCode:
     return F1_DRIVER_HEADSHOTS[driverCode];
   }
   if (!rawUrl) {
-    return F1_DRIVER_HEADSHOTS.ANT;
+    return '';
   }
   return rawUrl.replace(/\.transform\/1col\/image\.png$/i, '');
 }
@@ -1934,12 +1939,68 @@ function resolveNationalityFlagUrl(nationality?: string, fallbackUrl?: string): 
 }
 
 export async function fetchF1StandingsBySeason(
-  year: number = 2026,
+  year: number = new Date().getUTCFullYear(),
   forceRefresh = false
 ): Promise<F1SeasonStandingsResult> {
+  const currentYear = new Date().getUTCFullYear();
   const snapshotKey = `${F1_SEASON_SNAPSHOT_KEY_PREFIX}${year}`;
-  const isHistorical = year < 2026;
+  const isHistorical = year < currentYear;
   const ttlMs = isHistorical ? 7 * 24 * 60 * 60 * 1000 : 5 * 60 * 1000;
+
+  // Primary live path: ESPN F1 Standings (200 OK across all seasons) + OpenF1 Championship Cross-Check
+  const verifiedAtISTFast = new Date().toLocaleTimeString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  }).toUpperCase();
+
+  try {
+    const espnPrimary = await fetchESPNF1Standings(year, forceRefresh);
+    let primaryDrivers = espnPrimary.driverStandings;
+    let primaryConstructors = espnPrimary.constructorStandings;
+    const primaryRound = espnPrimary.round;
+
+    if (year === currentYear && (primaryDrivers.length > 0 || primaryConstructors.length > 0)) {
+      const cross = await crossVerifyF1StandingsWithOpenF1(
+        primaryDrivers,
+        primaryConstructors,
+        forceRefresh
+      );
+      primaryDrivers = cross.driverStandings;
+      primaryConstructors = cross.constructorStandings;
+    }
+
+    if (primaryDrivers.length > 0 || primaryConstructors.length > 0) {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        try {
+          window.localStorage.setItem(
+            snapshotKey,
+            JSON.stringify({
+              year,
+              round: primaryRound,
+              driverStandings: primaryDrivers,
+              constructorStandings: primaryConstructors,
+              verifiedAtIST: verifiedAtISTFast,
+              savedAtISO: new Date().toISOString(),
+            })
+          );
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      return {
+        year,
+        round: primaryRound,
+        driverStandings: primaryDrivers,
+        constructorStandings: primaryConstructors,
+        verifiedAtIST: verifiedAtISTFast,
+        fromCache: false,
+      };
+    }
+  } catch {
+    // Fall through to Jolpica secondary source
+  }
 
   const [driverJson, constructorJson, resultsJson] = await Promise.all([
     fetchWithResilience<any>(
@@ -2044,7 +2105,7 @@ export async function fetchF1StandingsBySeason(
       known?.driverName ||
       code;
     const driverNum =
-      (year === 2026 && known?.driverNumber) ||
+      (year === currentYear && known?.driverNumber) ||
       Number(dObj.permanentNumber) ||
       known?.driverNumber ||
       0;
@@ -2066,7 +2127,7 @@ export async function fetchF1StandingsBySeason(
       headshotUrl:
         F1_DRIVER_HEADSHOTS[code] ||
         known?.headshotUrl ||
-        F1_DRIVER_HEADSHOTS.ANT,
+        '',
       ergastDriverId: String(dObj.driverId || known?.ergastDriverId || code.toLowerCase()),
       rosterStatus: 'ACTIVE',
       status: 'ACTIVE',
@@ -2151,6 +2212,15 @@ export async function fetchF1StandingsBySeason(
   }).toUpperCase();
 
   if (parsedDrivers.length > 0 || parsedConstructors.length > 0) {
+    const finalDrivers =
+      year === currentYear
+        ? (await crossVerifyF1StandingsWithOpenF1(parsedDrivers, parsedConstructors, forceRefresh)).driverStandings
+        : parsedDrivers;
+    const finalConstructors =
+      year === currentYear
+        ? (await crossVerifyF1StandingsWithOpenF1(parsedDrivers, parsedConstructors, forceRefresh)).constructorStandings
+        : parsedConstructors;
+
     if (typeof window !== 'undefined' && window.localStorage) {
       try {
         window.localStorage.setItem(
@@ -2158,8 +2228,8 @@ export async function fetchF1StandingsBySeason(
           JSON.stringify({
             year,
             round: roundStr,
-            driverStandings: parsedDrivers,
-            constructorStandings: parsedConstructors,
+            driverStandings: finalDrivers,
+            constructorStandings: finalConstructors,
             verifiedAtIST,
             savedAtISO: new Date().toISOString(),
           })
@@ -2171,8 +2241,52 @@ export async function fetchF1StandingsBySeason(
     return {
       year,
       round: roundStr,
-      driverStandings: parsedDrivers,
-      constructorStandings: parsedConstructors,
+      driverStandings: finalDrivers,
+      constructorStandings: finalConstructors,
+      verifiedAtIST,
+      fromCache: false,
+    };
+  }
+
+  // Primary live fallback when Jolpica returns 403/429: ESPN F1 Standings + OpenF1 Championship Cross-Check
+  const espnStandings = await fetchESPNF1Standings(year, forceRefresh);
+  let resolvedDrivers = espnStandings.driverStandings;
+  let resolvedConstructors = espnStandings.constructorStandings;
+  let resolvedRound = espnStandings.round;
+
+  if (year === currentYear) {
+    const crossChecked = await crossVerifyF1StandingsWithOpenF1(
+      resolvedDrivers,
+      resolvedConstructors,
+      forceRefresh
+    );
+    resolvedDrivers = crossChecked.driverStandings;
+    resolvedConstructors = crossChecked.constructorStandings;
+  }
+
+  if (resolvedDrivers.length > 0 || resolvedConstructors.length > 0) {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.setItem(
+          snapshotKey,
+          JSON.stringify({
+            year,
+            round: resolvedRound,
+            driverStandings: resolvedDrivers,
+            constructorStandings: resolvedConstructors,
+            verifiedAtIST,
+            savedAtISO: new Date().toISOString(),
+          })
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    return {
+      year,
+      round: resolvedRound,
+      driverStandings: resolvedDrivers,
+      constructorStandings: resolvedConstructors,
       verifiedAtIST,
       fromCache: false,
     };
@@ -2204,7 +2318,7 @@ export async function fetchF1StandingsBySeason(
 
   return {
     year,
-    round: 'Syncing',
+    round: 'Unavailable',
     driverStandings: [],
     constructorStandings: [],
     verifiedAtIST,
@@ -2215,13 +2329,14 @@ export async function fetchF1StandingsBySeason(
 export async function syncF1RosterAndStandings(
   forceRefresh = false
 ): Promise<SyncedF1RosterPayload> {
-  const [openF1Drivers, season2026] = await Promise.all([
+  const currentYear = new Date().getUTCFullYear();
+  const [openF1Drivers, currentSeasonStandings] = await Promise.all([
     fetchWithResilience<any[]>('https://api.openf1.org/v1/drivers?session_key=latest', {
       ttlMs: TTL_SCHEDULE_ROSTER_MS,
       cacheKey: 'openf1_latest_drivers',
       forceRefresh,
     }),
-    fetchF1StandingsBySeason(2026, forceRefresh),
+    fetchF1StandingsBySeason(currentYear, forceRefresh),
   ]);
 
   const activeOpenF1Map = new Map<
@@ -2256,7 +2371,7 @@ export async function syncF1RosterAndStandings(
     }
   }
 
-  const mergedDrivers = season2026.driverStandings.map((row, idx) => {
+  const mergedDrivers = currentSeasonStandings.driverStandings.map((row, idx) => {
     const liveOpen = activeOpenF1Map.get(row.driverCode);
     if (!liveOpen) {
       return {
@@ -2291,13 +2406,13 @@ export async function syncF1RosterAndStandings(
   return {
     driverStandings: mergedDrivers,
     standings: mergedDrivers,
-    constructorStandings: season2026.constructorStandings,
+    constructorStandings: currentSeasonStandings.constructorStandings,
     transfers: VERIFIED_ROSTER_TRANSFERS,
     transferEvents: VERIFIED_ROSTER_TRANSFERS,
     careerRegistry,
     lastSyncedAtISO: new Date().toISOString(),
-    verifiedAtIST: season2026.verifiedAtIST,
-    round: season2026.round,
+    verifiedAtIST: currentSeasonStandings.verifiedAtIST,
+    round: currentSeasonStandings.round,
     discrepancies: getDataDiscrepancyLogs(),
   };
 }
@@ -2830,7 +2945,7 @@ export function enrichF1WeekendWithStartingGrids(
 export async function syncOfficialStartingGridFromJolpica(
   wknd: F1Weekend
 ): Promise<F1Weekend> {
-  const seasonYear = wknd.seasonYear || 2026;
+  const seasonYear = wknd.seasonYear || new Date().getUTCFullYear();
   try {
     const res = await fetchWithResilience<any>(
       `https://api.jolpi.ca/ergast/f1/${seasonYear}/${wknd.round}/results.json`,
@@ -4789,14 +4904,8 @@ export async function fetchOpenF1SeasonBatchData(
   );
 
   if (!Array.isArray(rawSessions) || rawSessions.length === 0) {
-    const fallback =
-      baseWeekends ||
-      (seasonYear === 2026
-        ? F1_2026_FULL_SEASON
-        : seasonYear === 2025
-        ? F1_2025_HIGHLIGHT_SEASON
-        : F1_2027_FULL_SEASON);
-    return { weekends: fallback, openF1SessionsCount: 0 };
+    // Zero hardcoded race results — return live baseWeekends if provided, otherwise empty array for clean ESPN/Jolpica fallback
+    return { weekends: baseWeekends && baseWeekends.length > 0 ? baseWeekends : [], openF1SessionsCount: 0 };
   }
 
   // Group sessions by meeting_key, excluding Pre-Season Testing and non-championship exhibition keys
@@ -4975,14 +5084,10 @@ export async function fetchOpenF1SeasonBatchData(
     }
   }
 
-  // Build weekends either by enriching baseWeekends OR constructing directly from OpenF1 meetings (for 2024, 2028, 2029, 2030, etc.)
+  // Always construct weekends dynamically directly from live OpenF1 meetings (zero hardcoded season arrays)
   const templateWeekends: F1Weekend[] =
     baseWeekends && baseWeekends.length > 0
       ? baseWeekends
-      : seasonYear === 2026
-      ? F1_2026_FULL_SEASON
-      : seasonYear === 2025
-      ? F1_2025_HIGHLIGHT_SEASON
       : meetings.map((m, idx): F1Weekend => {
           const round = idx + 1;
           const meta = resolveCircuitMetadataFromOpenF1(
@@ -5363,24 +5468,176 @@ export async function fetchF1SeasonCalendar(
 ): Promise<F1Weekend[]> {
   const currentYear = new Date().getUTCFullYear();
   if (seasonYear > currentYear) {
-    await fetchWithResilience<any>(`https://api.jolpi.ca/ergast/f1/${seasonYear}.json`, {
-      ttlMs: TTL_SCHEDULE_ROSTER_MS,
-      cacheKey: `jolpica_${seasonYear}_calendar`,
-    });
-    return F1_2027_FULL_SEASON.map((w) => ({
-      ...w,
-      seasonYear,
-    }));
+    const jolpicaRes = await fetchWithResilience<any>(
+      `https://api.jolpi.ca/ergast/f1/${seasonYear}.json`,
+      {
+        ttlMs: TTL_SCHEDULE_ROSTER_MS,
+        cacheKey: `jolpica_${seasonYear}_calendar`,
+      }
+    );
+    const races: any[] = jolpicaRes?.MRData?.RaceTable?.Races || [];
+    if (races.length > 0) {
+      return races.map((r, idx): F1Weekend => {
+        const round = Number(r.round) || idx + 1;
+        const raceIso = `${r.date}T${r.time || '14:00:00Z'}`;
+        const meta = resolveCircuitMetadataFromOpenF1(
+          r.Circuit?.circuitName || '',
+          r.Circuit?.Location?.locality || '',
+          r.Circuit?.Location?.country || '',
+          seasonYear,
+          round,
+          raceIso
+        );
+        const isSprint = Boolean(r.Sprint);
+        const sessions = buildStandardSessionsForWeekend(
+          `f1-${seasonYear}-r${round}`,
+          raceIso,
+          isSprint
+        );
+        return {
+          id: `f1-${seasonYear}-r${round}-${meta.svgId}`,
+          sport: 'F1',
+          seasonYear,
+          round,
+          hostName: meta.hostName,
+          countryName: r.Circuit?.Location?.country || meta.hostName,
+          dateRangePill: meta.dateRangePill,
+          dateRangeLabel: meta.dateRangePill,
+          status: 'UPCOMING',
+          trackMapUrl: buildF1TrackMapCarbonUrl(meta.trackCarbonName),
+          isSprintWeekend: isSprint,
+          isProvisional2027: seasonYear === 2027,
+          grandPrixName: r.raceName || meta.grandPrixName,
+          officialTitle: `FORMULA 1 ${String(r.raceName || meta.grandPrixName).toUpperCase()} ${seasonYear}`,
+          circuitName: r.Circuit?.circuitName || meta.circuitName,
+          city: r.Circuit?.Location?.locality || meta.city,
+          countryFlagUrl: meta.flagUrl,
+          circuitSvgId: meta.svgId,
+          laps: meta.laps,
+          circuitLengthKm: meta.lengthKm,
+          raceDistanceKm: '305.354 km',
+          timeWindow: 'ALL_UPCOMING',
+          sessions,
+          prefetchMeta: {
+            trackTempForecast: `${seasonYear} Official FIA Calendar`,
+            rainChance: 'TBD',
+            tyreAllocation: 'TBD',
+            lapRecord: meta.grandPrixName,
+            drsZones: 2,
+            circuitLengthKm: meta.lengthKm,
+            raceDistanceLaps: meta.laps,
+          },
+        };
+      });
+    }
+    const espnFuture = await fetchESPNF1Calendar(seasonYear);
+    if (espnFuture.length > 0) return espnFuture;
+    return [];
   }
 
-  const baseForYear =
-    seasonYear === 2026
-      ? F1_2026_FULL_SEASON
-      : seasonYear === 2025
-      ? F1_2025_HIGHLIGHT_SEASON
-      : undefined;
+  const batch = await fetchOpenF1SeasonBatchData(seasonYear);
+  if (batch.weekends.length > 0 && batch.openF1SessionsCount > 0) {
+    return batch.weekends;
+  }
 
-  const batch = await fetchOpenF1SeasonBatchData(seasonYear, baseForYear);
+  // Secondary live fallback: ESPN F1 Calendar if OpenF1 has no sessions for this year
+  const espnCalendar = await fetchESPNF1Calendar(seasonYear);
+  if (espnCalendar.length > 0) {
+    return espnCalendar;
+  }
+
+  // Tertiary live fallback: Jolpica F1 results (when reachable)
+  const jolpicaRes = await fetchWithResilience<any>(
+    `https://api.jolpi.ca/ergast/f1/${seasonYear}/results.json?limit=500`,
+    {
+      ttlMs: seasonYear < currentYear ? 7 * 24 * 3600 * 1000 : 10 * 60 * 1000,
+      cacheKey: `jolpica_${seasonYear}_full_results`,
+    }
+  );
+  const races: any[] = jolpicaRes?.MRData?.RaceTable?.Races || [];
+  if (races.length > 0 && batch.weekends.length === 0) {
+    return races.map((r, idx): F1Weekend => {
+      const round = Number(r.round) || idx + 1;
+      const raceIso = `${r.date}T${r.time || '14:00:00Z'}`;
+      const meta = resolveCircuitMetadataFromOpenF1(
+        r.Circuit?.circuitName || '',
+        r.Circuit?.Location?.locality || '',
+        r.Circuit?.Location?.country || '',
+        seasonYear,
+        round,
+        raceIso
+      );
+      const rawResults: any[] = Array.isArray(r.Results) ? r.Results : [];
+      const raceResults: F1SessionResultEntry[] = rawResults.map((res, rIdx) => {
+        const code = String(res?.Driver?.code || res?.Driver?.familyName?.slice(0, 3) || `D${rIdx + 1}`).toUpperCase();
+        const given = String(res?.Driver?.givenName || '');
+        const family = String(res?.Driver?.familyName || '');
+        const name = given && family ? `${given[0]}. ${family}` : family || code;
+        const cMeta = resolveJolpicaConstructorMeta(res?.Constructor?.constructorId, res?.Constructor?.name);
+        return {
+          pos: Number(res?.position) || rIdx + 1,
+          driverCode: code,
+          driverName: name,
+          driverNumber: Number(res?.number) || rIdx + 1,
+          constructorName: cMeta.name,
+          constructorCode: cMeta.code,
+          constructorColor: cMeta.color,
+          timeOrGap: rIdx === 0 ? `WINNER${res?.Time?.time ? ` (${res.Time.time})` : ''}` : String(res?.Time?.time || res?.status || '—'),
+          bestLapTime: String(res?.FastestLap?.Time?.time || '—'),
+          tyreCompound: 'M' as TyreCompound,
+          lapsCompleted: Number(res?.laps) || meta.laps,
+          hasFastestLap: String(res?.FastestLap?.rank || '') === '1',
+          statusText: String(res?.status || '').toLowerCase().includes('finished') || String(res?.status || '').startsWith('+') ? 'FINISHED' : 'DNF',
+        };
+      });
+      const p1 = raceResults[0];
+      const p2 = raceResults[1];
+      const p3 = raceResults[2];
+      const winnerSummary = p1
+        ? `Winner: ${p1.driverName} (${p1.constructorName})${p2 ? ` • P2 ${p2.driverName.split(' ').slice(-1)[0]}` : ''}${p3 ? ` • P3 ${p3.driverName.split(' ').slice(-1)[0]}` : ''}`
+        : undefined;
+      const sessions = buildStandardSessionsForWeekend(`f1-${seasonYear}-r${round}`, raceIso, Boolean(r.Sprint)).map((s) =>
+        s.name === 'Grand Prix'
+          ? { ...s, status: 'COMPLETED' as const, fastestOrWinnerSummary: winnerSummary, sessionResults: raceResults }
+          : { ...s, status: 'COMPLETED' as const }
+      );
+      return {
+        id: `f1-${seasonYear}-r${round}-${meta.svgId}`,
+        sport: 'F1',
+        seasonYear,
+        round,
+        hostName: meta.hostName,
+        countryName: r.Circuit?.Location?.country || meta.hostName,
+        dateRangePill: meta.dateRangePill,
+        dateRangeLabel: meta.dateRangePill,
+        status: 'COMPLETED',
+        winnerSummary,
+        trackMapUrl: buildF1TrackMapCarbonUrl(meta.trackCarbonName),
+        isSprintWeekend: Boolean(r.Sprint),
+        grandPrixName: r.raceName || meta.grandPrixName,
+        officialTitle: `FORMULA 1 ${String(r.raceName || meta.grandPrixName).toUpperCase()} ${seasonYear}`,
+        circuitName: r.Circuit?.circuitName || meta.circuitName,
+        city: r.Circuit?.Location?.locality || meta.city,
+        countryFlagUrl: meta.flagUrl,
+        circuitSvgId: meta.svgId,
+        laps: meta.laps,
+        circuitLengthKm: meta.lengthKm,
+        raceDistanceKm: '305.354 km',
+        timeWindow: 'PAST_RESULTS',
+        sessions,
+        prefetchMeta: {
+          trackTempForecast: `${seasonYear} Official FIA Classification`,
+          rainChance: '0%',
+          tyreAllocation: 'Official FIA Record',
+          lapRecord: p1?.bestLapTime || meta.grandPrixName,
+          drsZones: 2,
+          circuitLengthKm: meta.lengthKm,
+          raceDistanceLaps: meta.laps,
+        },
+      };
+    });
+  }
+
   return batch.weekends;
 }
 
