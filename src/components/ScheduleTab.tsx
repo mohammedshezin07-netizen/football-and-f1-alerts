@@ -198,7 +198,13 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
   };
 
   const [activeVisibleIndex, setActiveVisibleIndex] = useState<number>(0);
+  const [visibleMatchLimit, setVisibleMatchLimit] = useState<number>(30);
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
+
+  // Reset pagination when filters change so users always start at the top of the new view
+  useEffect(() => {
+    setVisibleMatchLimit(30);
+  }, [timeWindow, sportFilter, selectedTeamCode, teamSearchQuery]);
 
   // Sync dynamic F1 calendar from OpenF1 when season changes
   useEffect(() => {
@@ -542,28 +548,47 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
 
   const isAlarmArmed = (id: string) => armedAlarms.some((a) => a.id === id);
 
-  // Group football matches by date label while strictly preserving the ordered sequence:
-  // - PAST_RESULTS: most recently finished first
-  // - THIS_WEEK / NEXT_WEEK: upcoming & live first, followed by completed matches from earlier in the week
-  // - ALL_UPCOMING (Full Calendar): chronological order by date
+  // Group football matches by date label (paginated cleanly for 60fps mobile rendering on full-season calendars)
+  const visibleMatches = useMemo(
+    () =>
+      timeWindow === 'ALL_UPCOMING' && teamSearchQuery.trim().length === 0
+        ? filteredMatches.slice(0, visibleMatchLimit)
+        : filteredMatches,
+    [filteredMatches, timeWindow, visibleMatchLimit, teamSearchQuery]
+  );
+  const remainingMatchesCount = Math.max(
+    0,
+    filteredMatches.length - visibleMatches.length
+  );
+
   const matchesByDate = useMemo(() => {
-    const groups: { dateLabel: string; items: FootballMatch[] }[] = [];
-    for (const m of filteredMatches) {
+    const groups: { dateLabel: string; monthLabel: string; items: FootballMatch[] }[] = [];
+    for (const m of visibleMatches) {
       const isFinished =
         m.liveStatus === 'FINAL' || m.timeWindow === 'PAST_RESULTS';
       const groupLabel =
         (timeWindow === 'THIS_WEEK' || timeWindow === 'NEXT_WEEK') && isFinished
           ? `${m.istDateLabel} • COMPLETED`
           : m.istDateLabel;
+      const startDt = new Date(m.startTimeISO);
+      const monthLabel = Number.isNaN(startDt.getTime())
+        ? ''
+        : startDt
+            .toLocaleDateString('en-US', {
+              timeZone: 'Asia/Kolkata',
+              month: 'long',
+              year: 'numeric',
+            })
+            .toUpperCase();
       const existing = groups.find((g) => g.dateLabel === groupLabel);
       if (existing) {
         existing.items.push(m);
       } else {
-        groups.push({ dateLabel: groupLabel, items: [m] });
+        groups.push({ dateLabel: groupLabel, monthLabel, items: [m] });
       }
     }
     return groups;
-  }, [filteredMatches, timeWindow]);
+  }, [visibleMatches, timeWindow]);
 
   // Identify the active LIVE or Next Up F1 Grand Prix (e.g. Round 21 Brazil in 2026)
   const nextHeroWeekend = useMemo(() => {
@@ -1566,8 +1591,22 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
             </div>
           ) : (
             <div className="space-y-3.5">
-              {matchesByDate.map((group) => (
+              {matchesByDate.map((group, gIdx) => {
+                const prevMonth = gIdx > 0 ? matchesByDate[gIdx - 1].monthLabel : '';
+                const showMonthHeader =
+                  timeWindow === 'ALL_UPCOMING' &&
+                  group.monthLabel &&
+                  group.monthLabel !== prevMonth;
+                return (
                 <div key={group.dateLabel} className="space-y-2">
+                  {showMonthHeader && (
+                    <div className="pt-2 pb-1 px-1 flex items-center gap-2">
+                      <span className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-emerald-400 whitespace-nowrap">
+                        {group.monthLabel}
+                      </span>
+                      <span className="h-[1px] flex-1 bg-[#1E2028]" />
+                    </div>
+                  )}
                   <div className="text-xs font-semibold uppercase tracking-wider text-[#8E95A5] px-1">
                     {group.dateLabel}
                   </div>
@@ -1768,7 +1807,19 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                     })}
                   </div>
                 </div>
-              ))}
+                );
+              })}
+
+              {remainingMatchesCount > 0 && (
+                <button
+                  type="button"
+                  data-testid="load-more-matches-btn"
+                  onClick={() => setVisibleMatchLimit((prev) => prev + 30)}
+                  className="w-full min-h-[42px] rounded-xl border border-[#1E2028] bg-[#121316] hover:bg-[#181A20] text-xs font-bold text-[#F8FAFC] active:scale-[0.98] transition-all cursor-pointer tabular-nums"
+                >
+                  Load more matches ({remainingMatchesCount} remaining)
+                </button>
+              )}
             </div>
           )}
         </section>

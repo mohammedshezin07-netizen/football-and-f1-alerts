@@ -3193,6 +3193,40 @@ function parseESPNSafeScore(rawScore: unknown): number | undefined {
   return Number.isNaN(parsed) ? undefined : parsed;
 }
 
+const FULL_SEASON_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours for future full-season fixtures
+
+/**
+ * Generates dynamic YYYYMM strings covering the current month through the next N months
+ * (e.g., 202701..202706 when run in late Dec 2026) — zero hardcoded dates/years.
+ */
+function buildUpcomingMonthParams(nowMs: number, monthsAhead = 6): string[] {
+  const base = new Date(nowMs);
+  const startYear = base.getUTCFullYear();
+  const startMonth = base.getUTCMonth();
+  const months: string[] = [];
+  for (let i = 0; i < monthsAhead; i++) {
+    const d = new Date(Date.UTC(startYear, startMonth + i, 1));
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+    months.push(`${y}${m}`);
+  }
+  return months;
+}
+
+const KEY_CLUB_ESPN_SCHEDULE_IDS: Array<{ code: string; espnId: string }> = [
+  { code: 'MCI', espnId: '382' },
+  { code: 'SAN', espnId: '2674' },
+  { code: 'KBFC', espnId: '17997' },
+  { code: 'RMA', espnId: '86' },
+  { code: 'BAR', espnId: '83' },
+  { code: 'ARS', espnId: '359' },
+  { code: 'LIV', espnId: '364' },
+  { code: 'MUN', espnId: '360' },
+  { code: 'CHE', espnId: '363' },
+  { code: 'BAY', espnId: '132' },
+  { code: 'PSG', espnId: '160' },
+];
+
 async function fetchESPNLeagueScoreboard(
   league: ESPNScoreboardLeagueConfig,
   forceRefresh?: boolean
@@ -3201,33 +3235,51 @@ async function fetchESPNLeagueScoreboard(
     const nowMs = Date.now();
     const dayMs = 24 * 60 * 60 * 1000;
 
-    // Query clean single-day `?dates=YYYYMMDD` endpoints across a fast rolling window [-2, +3]
-    // (avoids ESPN hyphenated range truncation across month/year rollovers and prevents 429 stalls)
-    const dateSet = new Set<string>();
+    // 1. Fast live/recent daily window [-2, +3] (TTL = 5 min) for real-time scores & clocks
+    const dailyParams: string[] = [];
     for (let offset = -2; offset <= 3; offset++) {
-      dateSet.add(formatESPNDateParam(nowMs + offset * dayMs));
+      dailyParams.push(formatESPNDateParam(nowMs + offset * dayMs));
     }
 
-    const dateParams = Array.from(dateSet);
-    const rawPayloads = await Promise.all(
-      dateParams.map((dateStr) =>
-        fetchWithResilience<unknown>(
-          `https://site.api.espn.com/apis/site/v2/sports/soccer/${league.slug}/scoreboard?dates=${dateStr}`,
-          {
-            ttlMs: CACHE_TTL_MS.LIVE_STATE,
-            cacheKey: `${VERIFIED_CACHE_PREFIX_V5}espn_scoreboard_${league.slug}_${dateStr}_v7`,
-            forceRefresh,
-            timeoutMs: 4500,
-          }
-        ).catch(() => null)
-      )
-    );
+    // 2. Full-season monthly chunks `?dates=YYYYMM` (next 6 months, TTL = 6 hours)
+    // ESPN soccer supports `YYYYMM` (returns entire month, zero HTTP 400 unlike hyphenated ranges!)
+    const monthParams = buildUpcomingMonthParams(nowMs, 6);
+
+    const [dailyPayloads, monthlyPayloads] = await Promise.all([
+      Promise.allSettled(
+        dailyParams.map((dateStr) =>
+          fetchWithResilience<unknown>(
+            `https://site.api.espn.com/apis/site/v2/sports/soccer/${league.slug}/scoreboard?dates=${dateStr}`,
+            {
+              ttlMs: CACHE_TTL_MS.LIVE_STATE,
+              cacheKey: `${VERIFIED_CACHE_PREFIX_V5}espn_scoreboard_${league.slug}_${dateStr}_v8`,
+              forceRefresh,
+              timeoutMs: 4500,
+            }
+          )
+        )
+      ),
+      Promise.allSettled(
+        monthParams.map((monthStr) =>
+          fetchWithResilience<unknown>(
+            `https://site.api.espn.com/apis/site/v2/sports/soccer/${league.slug}/scoreboard?dates=${monthStr}`,
+            {
+              ttlMs: FULL_SEASON_CACHE_TTL_MS,
+              cacheKey: `${VERIFIED_CACHE_PREFIX_V5}espn_season_month_${league.slug}_${monthStr}_v1`,
+              forceRefresh,
+              timeoutMs: 6500,
+            }
+          )
+        )
+      ),
+    ]);
 
     const seenEventIds = new Set<string>();
     const allValidatedEvents: ESPNEventSchema[] = [];
-    for (const raw of rawPayloads) {
-      if (!raw) continue;
-      const validated = validateESPNScoreboardSchema(raw, nowMs);
+    // Process daily live payloads FIRST so live scores/statuses always take priority over cached monthly entries
+    for (const settled of [...dailyPayloads, ...monthlyPayloads]) {
+      if (settled.status !== 'fulfilled' || !settled.value) continue;
+      const validated = validateESPNScoreboardSchema(settled.value, nowMs);
       if (!validated.valid || validated.events.length === 0) continue;
       for (const ev of validated.events) {
         if (!ev.id || seenEventIds.has(ev.id)) continue;
@@ -3425,6 +3477,141 @@ async function fetchESPNLeagueScoreboard(
   }
 }
 
+/**
+ * Fetches full-season all-competition upcoming fixtures for key followed clubs
+ * via ESPN's `soccer/all/teams/{teamId}/schedule?fixture=true` endpoint (6-hour TTL).
+ */
+async function fetchESPNFollowedClubsFullSchedule(
+  forceRefresh?: boolean
+): Promise<FootballMatch[]> {
+  const nowMs = Date.now();
+  const settled = await Promise.allSettled(
+    KEY_CLUB_ESPN_SCHEDULE_IDS.map(async (club) => {
+      const raw = await fetchWithResilience<any>(
+        `https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${club.espnId}/schedule?fixture=true`,
+        {
+          ttlMs: FULL_SEASON_CACHE_TTL_MS,
+          cacheKey: `${VERIFIED_CACHE_PREFIX_V5}espn_team_full_sched_${club.espnId}_v1`,
+          forceRefresh,
+          timeoutMs: 6500,
+        }
+      );
+      return { club, events: Array.isArray(raw?.events) ? raw.events : [] };
+    })
+  );
+
+  const matches: FootballMatch[] = [];
+  const seen = new Set<string>();
+  for (const res of settled) {
+    if (res.status !== 'fulfilled') continue;
+    for (const ev of res.value.events) {
+      const evId = ev?.id ? String(ev.id) : '';
+      if (!evId || seen.has(evId) || !ev?.date) continue;
+      const comp = ev.competitions?.[0];
+      const homeComp =
+        comp?.competitors?.find((c: any) => c.homeAway === 'home') ||
+        comp?.competitors?.[0];
+      const awayComp =
+        comp?.competitors?.find((c: any) => c.homeAway === 'away') ||
+        comp?.competitors?.[1];
+      if (!homeComp?.team || !awayComp?.team) continue;
+
+      seen.add(evId);
+      const compName = String(
+        ev?.league?.name || ev?.season?.displayName || comp?.notes?.[0]?.headline || 'Football'
+      );
+      const rawHomeAbbr = String(homeComp.team.abbreviation || '').trim().toUpperCase();
+      const rawAwayAbbr = String(awayComp.team.abbreviation || '').trim().toUpperCase();
+      const homeCode = ESPN_ABBR_TO_CANONICAL_CODE[rawHomeAbbr] || rawHomeAbbr;
+      const awayCode = ESPN_ABBR_TO_CANONICAL_CODE[rawAwayAbbr] || rawAwayAbbr;
+      const homeVerified = verifyTeamIdAgainstMapping({
+        teamCode: homeCode,
+        espnTeamId: homeComp.team.id,
+        teamName: homeComp.team.displayName,
+        source: 'ESPN',
+        contextEntityId: evId,
+      });
+      const awayVerified = verifyTeamIdAgainstMapping({
+        teamCode: awayCode,
+        espnTeamId: awayComp.team.id,
+        teamName: awayComp.team.displayName,
+        source: 'ESPN',
+        contextEntityId: evId,
+      });
+
+      const strictUTC = normalizeToStrictUTCISO(ev.date);
+      const ist = convertUTCToISTWithIntl(strictUTC);
+      const stateRaw = String(comp?.status?.type?.state || ev?.status?.type?.state || 'pre').toLowerCase();
+      const isCompleted = Boolean(comp?.status?.type?.completed || ev?.status?.type?.completed) || stateRaw === 'post';
+      const isLive = stateRaw === 'in';
+
+      matches.push({
+        id: `espn-${evId}`,
+        sport: 'FOOTBALL',
+        competition: compName,
+        competitionLogo:
+          compName.toLowerCase().includes('champions')
+            ? COMPETITION_LOGOS.UCL
+            : compName.toLowerCase().includes('premier')
+            ? COMPETITION_LOGOS.PL
+            : compName.toLowerCase().includes('la liga')
+            ? COMPETITION_LOGOS.LALIGA
+            : compName.toLowerCase().includes('serie a') && compName.toLowerCase().includes('bras')
+            ? COMPETITION_LOGOS.BRASILEIRAO
+            : compName.toLowerCase().includes('serie a')
+            ? COMPETITION_LOGOS.SERIEA
+            : compName.toLowerCase().includes('bundesliga')
+            ? COMPETITION_LOGOS.BUNDESLIGA
+            : compName.toLowerCase().includes('indian')
+            ? COMPETITION_LOGOS.ISL
+            : '',
+        matchweek: '',
+        timeWindow: isCompleted ? 'PAST_RESULTS' : classifyTimeWindow(strictUTC, nowMs),
+        homeTeam: {
+          id: `team-${homeVerified.canonicalCode.toLowerCase()}`,
+          name: homeVerified.canonicalName,
+          code: homeVerified.canonicalCode,
+          logo:
+            homeComp.team.logos?.[0]?.href ||
+            homeComp.team.logos?.[0]?.url ||
+            homeComp.team.logo ||
+            homeVerified.logoUrl,
+          form: [],
+        },
+        awayTeam: {
+          id: `team-${awayVerified.canonicalCode.toLowerCase()}`,
+          name: awayVerified.canonicalName,
+          code: awayVerified.canonicalCode,
+          logo:
+            awayComp.team.logos?.[0]?.href ||
+            awayComp.team.logos?.[0]?.url ||
+            awayComp.team.logo ||
+            awayVerified.logoUrl,
+          form: [],
+        },
+        startTimeISO: strictUTC,
+        istDateLabel: ist.dateLabelIST,
+        istTimeLabel: ist.time12hIST,
+        stadiumLocalTimeLabel: ist.time12hIST,
+        venue: comp?.venue?.fullName || '',
+        city: comp?.venue?.address?.city || '',
+        durationMinutes: 115,
+        liveStatus: isCompleted ? 'FINAL' : isLive ? 'LIVE' : 'UPCOMING',
+        homeScore: isCompleted || isLive ? parseESPNSafeScore(homeComp.score) : undefined,
+        awayScore: isCompleted || isLive ? parseESPNSafeScore(awayComp.score) : undefined,
+        prefetchMeta: {
+          referee: '',
+          weather: '',
+          winProbability: { home: 0, draw: 0, away: 0 },
+          headToHeadSummary: '',
+          keyPlayersToWatch: [],
+        },
+      });
+    }
+  }
+  return matches;
+}
+
 async function fetchVerifiedFootballData(forceRefresh?: boolean): Promise<{
   footballMatches: FootballMatch[];
   santosFixtures: FootballMatch[];
@@ -3433,8 +3620,9 @@ async function fetchVerifiedFootballData(forceRefresh?: boolean): Promise<{
   espnEventsVerifiedCount: number;
   santosSource: SantosFCVerifiedApiResult['source'];
 }> {
-  const [santosData, ...leagueScoreboards] = await Promise.all([
+  const [santosData, followedClubSchedules, ...leagueScoreboards] = await Promise.all([
     fetchSantosFCFixturesAndStandings({ forceRefresh }),
+    fetchESPNFollowedClubsFullSchedule(forceRefresh),
     ...ESPN_LIVE_SCOREBOARD_LEAGUES.map((league) =>
       fetchESPNLeagueScoreboard(league, forceRefresh)
     ),
@@ -3445,9 +3633,10 @@ async function fetchVerifiedFootballData(forceRefresh?: boolean): Promise<{
   const nonSantosMatches = UPCOMING_FOOTBALL_MATCHES.filter(
     (m) => m.homeTeam.code !== 'SAN' && m.awayTeam.code !== 'SAN'
   );
-  // Put liveScoreboardMatches first so any live/completed score from ESPN overrides static seed on the same canonical date
+  // Put liveScoreboardMatches FIRST so live scores/statuses override monthly/team-schedule entries
   const mergedMatches = sanitizeAndDeduplicateFixtures([
     ...liveScoreboardMatches,
+    ...followedClubSchedules,
     ...nonSantosMatches,
     ...santosData.santosFixtures,
   ]);
