@@ -31,45 +31,87 @@ import {
   fetchESPNF1Standings,
 } from './crossVerify';
 
+import { stripF1SilhouetteTransform } from './mediaResolver';
+
 /**
  * ============================================================================
  * 1. OFFICIAL F1 MEDIA HEADSHOT CDN & TRACK MAP URL HELPERS
  * ============================================================================
+ * Note: `d_driver_fallback_image.png/` is intentionally OMITTED so that rookies
+ * or reserves without an official F1 portrait return a clean HTTP 404 and fall
+ * back to local `/drivers/{code}.jpg` or monogram instead of a grey silhouette.
  */
+function stripAccents(raw: string): string {
+  return (raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function normalizeDriverNameKey(raw?: string): string {
+  return stripAccents(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export function buildOfficialF1HeadshotUrl(firstName: string, lastName: string): string {
+  const cleanFirst = stripAccents(firstName).trim().split(/\s+/)[0] || '';
+  const cleanLast = stripAccents(lastName).trim().split(/\s+/).slice(-1)[0] || '';
+  if (!cleanFirst || !cleanLast) return '';
+  const alphaFirst = cleanFirst.replace(/[^A-Za-z]/g, '');
+  const alphaLast = cleanLast.replace(/[^A-Za-z]/g, '');
+  if (!alphaFirst || !alphaLast) return '';
+  const initial = alphaFirst[0].toUpperCase();
+  const codeUpper = `${alphaFirst.slice(0, 3)}${alphaLast.slice(0, 3)}01`.toUpperCase();
+  const codeLower = codeUpper.toLowerCase();
+  const firstCap = alphaFirst[0].toUpperCase() + alphaFirst.slice(1).toLowerCase();
+  const lastCap = alphaLast[0].toUpperCase() + alphaLast.slice(1).toLowerCase();
+  return `https://media.formula1.com/content/dam/fom-website/drivers/${initial}/${codeUpper}_${firstCap}_${lastCap}/${codeLower}.png`;
+}
+
+export function buildOfficialF1HeadshotUrlFromFullName(fullName?: string): string {
+  const parts = stripAccents(fullName || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return '';
+  return buildOfficialF1HeadshotUrl(parts[0], parts[parts.length - 1]);
+}
+
 export const F1_DRIVER_HEADSHOTS: Record<string, string> = {
-  NOR: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/L/LANNOR01_Lando_Norris/lannor01.png',
-  PIA: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/O/OSCPIA01_Oscar_Piastri/oscpia01.png',
-  VER: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/M/MAXVER01_Max_Verstappen/maxver01.png',
-  HAD: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/I/ISAHAD01_Isack_Hadjar/isahad01.png',
-  HAM: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/L/LEWHAM01_Lewis_Hamilton/lewham01.png',
-  LEC: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/C/CHALEC01_Charles_Leclerc/chalec01.png',
-  RUS: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/G/GEORUS01_George_Russell/georus01.png',
-  ANT: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/K/ANDANT01_Kimi_Antonelli/andant01.png',
-  LAW: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/L/LIALAW01_Liam_Lawson/lialaw01.png',
-  BOR: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/G/GABBOR01_Gabriel_Bortoleto/gabbor01.png',
-  HUL: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/N/NICHUL01_Nico_Hulkenberg/nichul01.png',
-  BEA: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/O/OLIBEA01_Oliver_Bearman/olibea01.png',
-  OCO: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/E/ESTOCO01_Esteban_Ocon/estoco01.png',
-  SAI: 'https://media.formula1.com/image/upload/f_auto,c_limit,q_auto,w_1320/content/dam/fom-website/drivers/2025Drivers/sainz',
-  ALB: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/A/ALEALB01_Alexander_Albon/alealb01.png',
-  GAS: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/P/PIEGAS01_Pierre_Gasly/piegas01.png',
-  COL: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/F/FRACOL01_Franco_Colapinto/fracol01.png',
-  ALO: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/F/FERALO01_Fernando_Alonso/feralo01.png',
-  STR: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/L/LANSTR01_Lance_Stroll/lanstr01.png',
-  PER: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/S/SERPER01_Sergio_Perez/serper01.png',
-  BOT: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/V/VALBOT01_Valtteri_Bottas/valbot01.png',
-  // Official 2026 Reserve & Former Drivers (All 11 F1 Constructors)
-  MSC: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/M/MICSCH02_Mick_Schumacher/micsch02.png',
-  ZHO: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/G/GUAZHO01_Guanyu_Zhou/guazho01.png',
-  TSU: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/Y/YUKTSU01_Yuki_Tsunoda/yuktsu01.png',
-  GIO: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/A/ANTGIO01_Antonio_Giovinazzi/antgio01.png',
-  DRU: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/F/FELDRU01_Felipe_Drugovich/feldru01.png',
-  DOO: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/J/JACDOO01_Jack_Doohan/jacdoo01.png',
-  AIT: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/J/JACAIT01_Jack_Aitken/jacait01.png',
-  MAG: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/K/KEVMAG01_Kevin_Magnussen/kevmag01.png',
-  RIC: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/D/DANRIC01_Daniel_Ricciardo/danric01.png',
-  KUB: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/R/ROBKUB01_Robert_Kubica/robkub01.png',
-  SAR: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/L/LOGSAR01_Logan_Sargeant/logsar01.png',
+  NOR: 'https://media.formula1.com/content/dam/fom-website/drivers/L/LANNOR01_Lando_Norris/lannor01.png',
+  PIA: 'https://media.formula1.com/content/dam/fom-website/drivers/O/OSCPIA01_Oscar_Piastri/oscpia01.png',
+  VER: 'https://media.formula1.com/content/dam/fom-website/drivers/M/MAXVER01_Max_Verstappen/maxver01.png',
+  HAD: 'https://media.formula1.com/content/dam/fom-website/drivers/I/ISAHAD01_Isack_Hadjar/isahad01.png',
+  HAM: 'https://media.formula1.com/content/dam/fom-website/drivers/L/LEWHAM01_Lewis_Hamilton/lewham01.png',
+  LEC: 'https://media.formula1.com/content/dam/fom-website/drivers/C/CHALEC01_Charles_Leclerc/chalec01.png',
+  RUS: 'https://media.formula1.com/content/dam/fom-website/drivers/G/GEORUS01_George_Russell/georus01.png',
+  ANT: 'https://media.formula1.com/content/dam/fom-website/drivers/K/ANDANT01_Kimi_Antonelli/andant01.png',
+  LAW: 'https://media.formula1.com/content/dam/fom-website/drivers/L/LIALAW01_Liam_Lawson/lialaw01.png',
+  LIN: 'https://media.formula1.com/content/dam/fom-website/drivers/A/ARVLIN01_Arvid_Lindblad/arvlin01.png',
+  BOR: 'https://media.formula1.com/content/dam/fom-website/drivers/G/GABBOR01_Gabriel_Bortoleto/gabbor01.png',
+  HUL: 'https://media.formula1.com/content/dam/fom-website/drivers/N/NICHUL01_Nico_Hulkenberg/nichul01.png',
+  BEA: 'https://media.formula1.com/content/dam/fom-website/drivers/O/OLIBEA01_Oliver_Bearman/olibea01.png',
+  OCO: 'https://media.formula1.com/content/dam/fom-website/drivers/E/ESTOCO01_Esteban_Ocon/estoco01.png',
+  SAI: 'https://media.formula1.com/content/dam/fom-website/drivers/C/CARSAI01_Carlos_Sainz/carsai01.png',
+  ALB: 'https://media.formula1.com/content/dam/fom-website/drivers/A/ALEALB01_Alexander_Albon/alealb01.png',
+  GAS: 'https://media.formula1.com/content/dam/fom-website/drivers/P/PIEGAS01_Pierre_Gasly/piegas01.png',
+  COL: 'https://media.formula1.com/content/dam/fom-website/drivers/F/FRACOL01_Franco_Colapinto/fracol01.png',
+  ALO: 'https://media.formula1.com/content/dam/fom-website/drivers/F/FERALO01_Fernando_Alonso/feralo01.png',
+  STR: 'https://media.formula1.com/content/dam/fom-website/drivers/L/LANSTR01_Lance_Stroll/lanstr01.png',
+  PER: 'https://media.formula1.com/content/dam/fom-website/drivers/S/SERPER01_Sergio_Perez/serper01.png',
+  BOT: 'https://media.formula1.com/content/dam/fom-website/drivers/V/VALBOT01_Valtteri_Bottas/valbot01.png',
+  // Official 2026 Reserve, FP1 & Former Drivers (All 11 F1 Constructors)
+  TSU: 'https://media.formula1.com/content/dam/fom-website/drivers/Y/YUKTSU01_Yuki_Tsunoda/yuktsu01.png',
+  HIR: 'https://media.formula1.com/content/dam/fom-website/drivers/R/RYOHIR01_Ryo_Hirakawa/ryohir01.png',
+  CAM: 'https://media.formula1.com/content/dam/fom-website/drivers/R/RAFCAM01_Rafael_Camara/rafcam01.png',
+  MSC: 'https://media.formula1.com/content/dam/fom-website/drivers/M/MICSCH02_Mick_Schumacher/micsch02.png',
+  ZHO: 'https://media.formula1.com/content/dam/fom-website/drivers/G/GUAZHO01_Guanyu_Zhou/guazho01.png',
+  GIO: 'https://media.formula1.com/content/dam/fom-website/drivers/A/ANTGIO01_Antonio_Giovinazzi/antgio01.png',
+  DRU: 'https://media.formula1.com/content/dam/fom-website/drivers/F/FELDRU01_Felipe_Drugovich/feldru01.png',
+  DOO: 'https://media.formula1.com/content/dam/fom-website/drivers/J/JACDOO01_Jack_Doohan/jacdoo01.png',
+  AIT: 'https://media.formula1.com/content/dam/fom-website/drivers/J/JACAIT01_Jack_Aitken/jacait01.png',
+  MAG: 'https://media.formula1.com/content/dam/fom-website/drivers/K/KEVMAG01_Kevin_Magnussen/kevmag01.png',
+  RIC: 'https://media.formula1.com/content/dam/fom-website/drivers/D/DANRIC01_Daniel_Ricciardo/danric01.png',
+  KUB: 'https://media.formula1.com/content/dam/fom-website/drivers/R/ROBKUB01_Robert_Kubica/robkub01.png',
+  SAR: 'https://media.formula1.com/content/dam/fom-website/drivers/L/LOGSAR01_Logan_Sargeant/logsar01.png',
 };
 
 export function buildF1TrackMapCarbonUrl(countryLabel: string): string {
@@ -85,12 +127,19 @@ export function buildF1TrackMapCarbonUrl(countryLabel: string): string {
   return `https://media.formula1.com/image/upload/f_auto,c_limit,w_300,q_auto/content/dam/fom-website/2018-redesign-assets/Track%20icons%204x3/${clean}%20carbon.png`;
 }
 
-export function upgradeOpenF1HeadshotUrl(rawUrl: string | undefined, driverCode: string): string {
-  // Prefer live OpenF1 headshot_url FIRST (only fall back to known map when OpenF1 returns null)
+export function upgradeOpenF1HeadshotUrl(
+  rawUrl: string | undefined,
+  driverCode: string,
+  fullName?: string
+): string {
+  // Prefer live OpenF1 headshot_url FIRST, stripping grey-silhouette & 1col modifiers
   if (rawUrl && rawUrl.trim().startsWith('http')) {
-    return rawUrl.trim().replace(/\.transform\/1col\/image\.png$/i, '');
+    const cleaned = stripF1SilhouetteTransform(rawUrl);
+    if (cleaned && !/silhouette|placeholder|no_image|default_driver|mystery/i.test(cleaned)) {
+      return cleaned;
+    }
   }
-  return F1_DRIVER_HEADSHOTS[driverCode] || '';
+  return F1_DRIVER_HEADSHOTS[driverCode] || buildOfficialF1HeadshotUrlFromFullName(fullName);
 }
 
 /**
@@ -530,7 +579,7 @@ export const FULL_2026_F1_DRIVER_STANDINGS: F1DriverStandingRow[] = [
     rosterStatus: 'ACTIVE',
     constructorCode: 'CAD',
     constructorName: 'Cadillac F1',
-    constructorLogo: F1_LOGOS.F1_MAIN,
+    constructorLogo: F1_LOGOS.CAD,
     constructorColor: '#D4AF37',
     wins: 0,
     podiums: 0,
@@ -552,7 +601,7 @@ export const FULL_2026_F1_DRIVER_STANDINGS: F1DriverStandingRow[] = [
     rosterStatus: 'ACTIVE',
     constructorCode: 'CAD',
     constructorName: 'Cadillac F1',
-    constructorLogo: F1_LOGOS.F1_MAIN,
+    constructorLogo: F1_LOGOS.CAD,
     constructorColor: '#D4AF37',
     wins: 0,
     podiums: 0,
@@ -2187,7 +2236,6 @@ export async function fetchF1StandingsBySeason(
       known?.driverName ||
       code;
     const driverNum =
-      (year === currentYear && known?.driverNumber) ||
       Number(dObj.permanentNumber) ||
       known?.driverNumber ||
       0;
@@ -2494,44 +2542,61 @@ export async function syncF1RosterAndStandings(
   forceRefresh = false
 ): Promise<SyncedF1RosterPayload> {
   const currentYear = new Date().getUTCFullYear();
-  const [openF1Drivers, jolpicaConstructorsRaw, jolpicaDriversRaw, currentSeasonStandings] =
-    await Promise.all([
-      fetchWithResilience<any[]>('https://api.openf1.org/v1/drivers?session_key=latest', {
+  const [
+    openF1Drivers,
+    jolpicaLastResultsRaw,
+    jolpicaConstructorsRaw,
+    jolpicaDriversRaw,
+    currentSeasonStandings,
+  ] = await Promise.all([
+    fetchWithResilience<any[]>('https://api.openf1.org/v1/drivers?session_key=latest', {
+      ttlMs: TTL_SCHEDULE_ROSTER_MS,
+      cacheKey: 'openf1_latest_drivers',
+      forceRefresh,
+    }),
+    fetchWithResilience<any>(
+      'https://api.jolpi.ca/ergast/f1/current/last/results.json',
+      {
         ttlMs: TTL_SCHEDULE_ROSTER_MS,
-        cacheKey: 'openf1_latest_drivers',
+        cacheKey: `jolpica_last_results_${currentYear}`,
         forceRefresh,
-      }),
-      fetchWithResilience<any>(
-        'https://api.jolpi.ca/ergast/f1/current/constructors.json',
-        {
-          ttlMs: TTL_SCHEDULE_ROSTER_MS,
-          cacheKey: `jolpica_constructors_${currentYear}`,
-          forceRefresh,
-          timeoutMs: 3500,
-        }
-      ).catch(() => null),
-      fetchWithResilience<any>(
-        'https://api.jolpi.ca/ergast/f1/current/drivers.json',
-        {
-          ttlMs: TTL_SCHEDULE_ROSTER_MS,
-          cacheKey: `jolpica_drivers_${currentYear}`,
-          forceRefresh,
-          timeoutMs: 3500,
-        }
-      ).catch(() => null),
-      fetchF1StandingsBySeason(currentYear, forceRefresh),
-    ]);
+        timeoutMs: 3500,
+      }
+    ).catch(() => null),
+    fetchWithResilience<any>(
+      'https://api.jolpi.ca/ergast/f1/current/constructors.json',
+      {
+        ttlMs: TTL_SCHEDULE_ROSTER_MS,
+        cacheKey: `jolpica_constructors_${currentYear}`,
+        forceRefresh,
+        timeoutMs: 3500,
+      }
+    ).catch(() => null),
+    fetchWithResilience<any>(
+      'https://api.jolpi.ca/ergast/f1/current/drivers.json',
+      {
+        ttlMs: TTL_SCHEDULE_ROSTER_MS,
+        cacheKey: `jolpica_drivers_${currentYear}`,
+        forceRefresh,
+        timeoutMs: 3500,
+      }
+    ).catch(() => null),
+    fetchF1StandingsBySeason(currentYear, forceRefresh),
+  ]);
 
-  const activeOpenF1Map = new Map<
-    string,
-    {
-      driverNumber: number;
-      fullName: string;
-      teamName: string;
-      teamColor: string;
-      headshotUrl: string;
-    }
-  >();
+  interface LiveOpenEntry {
+    driverNumber: number;
+    fullName: string;
+    nameKey: string;
+    code: string;
+    teamName: string;
+    teamColor: string;
+    headshotUrl: string;
+  }
+
+  // Strictly keyed by canonical normalized full name (NEVER by driver number!)
+  const activeOpenF1ByName = new Map<string, LiveOpenEntry>();
+  const activeOpenF1ByCode = new Map<string, LiveOpenEntry>();
 
   const extraTeamNames: Array<{ name: string; color?: string }> = [];
 
@@ -2539,7 +2604,9 @@ export async function syncF1RosterAndStandings(
     const validatedOpenF1 = validateOpenF1DriversSchema(openF1Drivers);
     for (const d of validatedOpenF1.drivers) {
       const code = String(d?.name_acronym || '').toUpperCase();
-      if (!code) continue;
+      const fullName = String(d?.full_name || '').trim() || code;
+      const nameKey = normalizeDriverNameKey(fullName);
+      if (!code && !nameKey) continue;
       const color = d.team_colour ? `#${String(d.team_colour).replace(/^#/, '')}` : '';
       if (d.team_name) {
         extraTeamNames.push({ name: d.team_name, color });
@@ -2548,14 +2615,34 @@ export async function syncF1RosterAndStandings(
           contextDriverCode: code,
         });
       }
-      activeOpenF1Map.set(code, {
+      const entry: LiveOpenEntry = {
         driverNumber: Number(d.driver_number) || 0,
-        fullName: d.full_name || code,
+        fullName,
+        nameKey,
+        code,
         teamName: d.team_name || '',
         teamColor: color,
-        headshotUrl: upgradeOpenF1HeadshotUrl(d.headshot_url, code),
-      });
+        headshotUrl: upgradeOpenF1HeadshotUrl(d.headshot_url, code, fullName),
+      };
+      if (nameKey) activeOpenF1ByName.set(nameKey, entry);
+      if (code) activeOpenF1ByCode.set(code, entry);
     }
+  }
+
+  // Priority 2 source: Jolpica current season last race results active car number
+  const lastRaceNumByName = new Map<string, number>();
+  const lastRaceNumByCode = new Map<string, number>();
+  const lastRaceResults: any[] =
+    jolpicaLastResultsRaw?.MRData?.RaceTable?.Races?.[0]?.Results || [];
+  for (const res of lastRaceResults) {
+    const num = Number(res?.number) || 0;
+    if (!num) continue;
+    const dObj = res?.Driver || {};
+    const dCode = String(dObj.code || '').toUpperCase();
+    const dFull = [dObj.givenName, dObj.familyName].filter(Boolean).join(' ').trim();
+    const dNameKey = normalizeDriverNameKey(dFull);
+    if (dNameKey) lastRaceNumByName.set(dNameKey, num);
+    if (dCode) lastRaceNumByCode.set(dCode, num);
   }
 
   // Also absorb active constructors from Jolpica when available
@@ -2567,33 +2654,91 @@ export async function syncF1RosterAndStandings(
     }
   }
 
-  // Map Jolpica driver metadata (name/number/nationality) when available
-  const jolpicaDriversMap = new Map<string, { fullName: string; number: number; nationality: string }>();
+  // Priority 3 source: Jolpica driver metadata (permanentNumber / name / nationality)
+  interface JolpicaDriverMeta {
+    driverId: string;
+    code: string;
+    fullName: string;
+    nameKey: string;
+    number: number;
+    nationality: string;
+  }
+  const jolpicaDriversByName = new Map<string, JolpicaDriverMeta>();
+  const jolpicaDriversByCode = new Map<string, JolpicaDriverMeta>();
   const jolpicaDrivers: any[] = jolpicaDriversRaw?.MRData?.DriverTable?.Drivers || [];
   for (const jd of jolpicaDrivers) {
-    const code = String(jd?.code || '').toUpperCase();
-    if (!code) continue;
-    jolpicaDriversMap.set(code, {
-      fullName: [jd.givenName, jd.familyName].filter(Boolean).join(' ').trim() || code,
+    const fullName = [jd.givenName, jd.familyName].filter(Boolean).join(' ').trim();
+    const code = String(jd?.code || jd?.familyName?.slice(0, 3) || '').toUpperCase();
+    const nameKey = normalizeDriverNameKey(fullName);
+    if (!code && !nameKey) continue;
+    const meta: JolpicaDriverMeta = {
+      driverId: String(jd.driverId || nameKey.replace(/\s+/g, '_') || code.toLowerCase()),
+      code,
+      fullName: fullName || code,
+      nameKey,
       number: Number(jd.permanentNumber) || 0,
       nationality: jd.nationality || '',
-    });
+    };
+    if (nameKey) jolpicaDriversByName.set(nameKey, meta);
+    if (code) jolpicaDriversByCode.set(code, meta);
   }
 
-  const seenDriverCodes = new Set<string>();
+  // Helper: strict match OpenF1 driver by canonical full name (never number collision!)
+  const findOpenF1Match = (driverName: string, code: string): LiveOpenEntry | undefined => {
+    const nameKey = normalizeDriverNameKey(driverName);
+    if (nameKey && activeOpenF1ByName.has(nameKey)) {
+      return activeOpenF1ByName.get(nameKey);
+    }
+    const byCode = activeOpenF1ByCode.get(code);
+    if (byCode) {
+      // Only trust code fallback if last names align (prevents code collisions)
+      const aLast = nameKey.split(' ').slice(-1)[0];
+      const bLast = byCode.nameKey.split(' ').slice(-1)[0];
+      if (!aLast || !bLast || aLast === bLast) {
+        return byCode;
+      }
+    }
+    return undefined;
+  };
+
+  // Helper: strict live season-aware driver number priority:
+  // 1. Live OpenF1 `driver_number`  2. Jolpica last race results `number`  3. Jolpica `permanentNumber`
+  const resolveSeasonDriverNumber = (
+    driverName: string,
+    code: string,
+    openF1Num?: number,
+    fallbackNum?: number
+  ): number => {
+    const nameKey = normalizeDriverNameKey(driverName);
+    const raceNum =
+      (nameKey ? lastRaceNumByName.get(nameKey) : 0) ||
+      lastRaceNumByCode.get(code) ||
+      0;
+    const permNum =
+      (nameKey ? jolpicaDriversByName.get(nameKey)?.number : 0) ||
+      jolpicaDriversByCode.get(code)?.number ||
+      0;
+    return openF1Num || raceNum || permNum || fallbackNum || 0;
+  };
+
+  const seenDriverKeys = new Set<string>();
   const mergedDrivers: F1DriverStandingRow[] = currentSeasonStandings.driverStandings.map(
     (row, idx) => {
       const code = row.driverCode.toUpperCase();
-      seenDriverCodes.add(code);
-      const liveOpen = activeOpenF1Map.get(code);
-      const jd = jolpicaDriversMap.get(code);
+      const rowNameKey = normalizeDriverNameKey(row.driverName);
+      if (rowNameKey) seenDriverKeys.add(rowNameKey);
+      seenDriverKeys.add(code);
+
+      const liveOpen = findOpenF1Match(row.driverName, code);
+      const jd =
+        (rowNameKey ? jolpicaDriversByName.get(rowNameKey) : undefined) ||
+        jolpicaDriversByCode.get(code);
 
       if (!liveOpen) {
         const known = getBaselineDriverCareerProfile(code, {
           driverCode: code,
           driverName: row.driverName || jd?.fullName || code,
         });
-        // Also fall back to OPENF1_2026_DRIVER_NUMBER_MAP for reserve/test drivers (e.g., HIR #50 Haas)
         const numMapHit = Object.entries(OPENF1_2026_DRIVER_NUMBER_MAP).find(
           ([, info]) => info.code.toUpperCase() === code
         );
@@ -2607,67 +2752,154 @@ export async function syncF1RosterAndStandings(
         const resolvedTeamMeta = resolvedTeamName
           ? resolveJolpicaConstructorMeta(resolvedTeamName, resolvedTeamName)
           : null;
+        const resolvedName =
+          row.driverName || jd?.fullName || known.name || (numMapHit?.[1].name ?? code);
+        const resolvedNumber = resolveSeasonDriverNumber(
+          resolvedName,
+          code,
+          0,
+          row.driverNumber || known.number || mapNumber || 0
+        );
+        const nat = row.nationality || jd?.nationality || known.nationality;
+        const flag = resolveF1CountryFlagUrl(nat) || row.flagUrl;
+        const officialHeadshot =
+          stripF1SilhouetteTransform(row.headshotUrl || '') ||
+          F1_DRIVER_HEADSHOTS[code] ||
+          buildOfficialF1HeadshotUrlFromFullName(resolvedName);
         return {
           ...row,
           position: idx + 1,
           rank: idx + 1,
-          driverName: row.driverName || jd?.fullName || known.name || (numMapHit?.[1].name ?? code),
-          driverNumber: row.driverNumber || jd?.number || known.number || mapNumber || 0,
+          driverName: resolvedName,
+          driverNumber: resolvedNumber,
           constructorName: resolvedTeamMeta?.name || resolvedTeamName || row.constructorName,
           constructorCode: resolvedTeamMeta?.code || row.constructorCode,
           constructorLogo: resolvedTeamMeta?.logo || row.constructorLogo,
           constructorColor: resolvedTeamMeta?.color || row.constructorColor,
-          countryFlagUrl: resolveF1CountryFlagUrl(row.nationality || known.nationality) || row.flagUrl,
-          flagUrl: resolveF1CountryFlagUrl(row.nationality || known.nationality) || row.flagUrl,
+          nationality: nat,
+          countryFlagUrl: flag,
+          flagUrl: flag,
+          headshotUrl: officialHeadshot,
         };
       }
 
-      // Live OpenF1 team assignment overrides any stale/hardcoded constructor mapping
+      // Live OpenF1 team assignment & car number strictly override stale/hardcoded values
       const resolvedTeam = liveOpen.teamName
         ? resolveJolpicaConstructorMeta(liveOpen.teamName, liveOpen.teamName)
         : null;
+      const resolvedName = liveOpen.fullName || jd?.fullName || row.driverName;
+      const resolvedNumber = resolveSeasonDriverNumber(
+        resolvedName,
+        code,
+        liveOpen.driverNumber,
+        row.driverNumber
+      );
+      const nat = row.nationality || jd?.nationality || '';
+      const flag = resolveF1CountryFlagUrl(nat) || row.flagUrl;
 
       return {
         ...row,
         position: idx + 1,
         rank: idx + 1,
-        driverName: liveOpen.fullName || jd?.fullName || row.driverName,
-        driverNumber: liveOpen.driverNumber || row.driverNumber || jd?.number || 0,
+        driverName: resolvedName,
+        driverNumber: resolvedNumber,
         constructorName: resolvedTeam?.name || liveOpen.teamName || row.constructorName,
         constructorCode: resolvedTeam?.code || row.constructorCode,
         constructorLogo: resolvedTeam?.logo || row.constructorLogo,
         constructorColor: liveOpen.teamColor || resolvedTeam?.color || row.constructorColor,
-        countryFlagUrl: row.flagUrl,
-        headshotUrl: liveOpen.headshotUrl || row.headshotUrl,
+        nationality: nat,
+        flagUrl: flag,
+        countryFlagUrl: flag,
+        headshotUrl:
+          liveOpen.headshotUrl ||
+          F1_DRIVER_HEADSHOTS[code] ||
+          buildOfficialF1HeadshotUrlFromFullName(resolvedName),
       };
     }
   );
 
-  // Append any active live OpenF1 drivers not yet present in standings (mid-season swaps / rookies)
-  for (const [code, liveOpen] of activeOpenF1Map.entries()) {
-    if (seenDriverCodes.has(code)) continue;
-    seenDriverCodes.add(code);
+  // Auto-discover active live OpenF1 drivers (rookies / FP1 reserves / mid-season swaps)
+  for (const liveOpen of activeOpenF1ByName.values()) {
+    const code = liveOpen.code;
+    if (seenDriverKeys.has(liveOpen.nameKey) || (code && seenDriverKeys.has(code))) {
+      continue;
+    }
+    if (liveOpen.nameKey) seenDriverKeys.add(liveOpen.nameKey);
+    if (code) seenDriverKeys.add(code);
+
     const resolvedTeam = resolveJolpicaConstructorMeta(
       liveOpen.teamName,
       liveOpen.teamName
     );
-    const jd = jolpicaDriversMap.get(code);
-    const natFlag = jd?.nationality ? resolveF1CountryFlagUrl(jd.nationality) : '';
+    const jd =
+      jolpicaDriversByName.get(liveOpen.nameKey) ||
+      (code ? jolpicaDriversByCode.get(code) : undefined);
+    const nat = jd?.nationality || '';
+    const natFlag = nat ? resolveF1CountryFlagUrl(nat) : '';
+    const resolvedName = liveOpen.fullName || jd?.fullName || code;
+    const resolvedNumber = resolveSeasonDriverNumber(
+      resolvedName,
+      code,
+      liveOpen.driverNumber,
+      0
+    );
     mergedDrivers.push({
       position: mergedDrivers.length + 1,
       rank: mergedDrivers.length + 1,
-      driverId: code.toLowerCase(),
+      driverId: jd?.driverId || liveOpen.nameKey.replace(/\s+/g, '_') || code.toLowerCase(),
       driverCode: code,
-      driverName: liveOpen.fullName || jd?.fullName || code,
-      driverNumber: liveOpen.driverNumber || jd?.number || 0,
-      nationality: jd?.nationality || '',
+      driverName: resolvedName,
+      driverNumber: resolvedNumber,
+      nationality: nat,
       flagUrl: natFlag,
       countryFlagUrl: natFlag,
-      headshotUrl: liveOpen.headshotUrl,
+      headshotUrl:
+        liveOpen.headshotUrl ||
+        F1_DRIVER_HEADSHOTS[code] ||
+        buildOfficialF1HeadshotUrlFromFullName(resolvedName),
       constructorName: resolvedTeam.name || liveOpen.teamName,
       constructorCode: resolvedTeam.code,
       constructorLogo: resolvedTeam.logo,
       constructorColor: liveOpen.teamColor || resolvedTeam.color,
+      points: 0,
+      wins: 0,
+      podiums: 0,
+      poles: 0,
+    });
+  }
+
+  // Also auto-discover any Jolpica current-season drivers not yet in standings or OpenF1 latest
+  for (const jd of jolpicaDriversByName.values()) {
+    if (seenDriverKeys.has(jd.nameKey) || (jd.code && seenDriverKeys.has(jd.code))) {
+      continue;
+    }
+    if (jd.nameKey) seenDriverKeys.add(jd.nameKey);
+    if (jd.code) seenDriverKeys.add(jd.code);
+
+    const numMapHit = Object.entries(OPENF1_2026_DRIVER_NUMBER_MAP).find(
+      ([, info]) => info.code.toUpperCase() === jd.code
+    );
+    const resolvedTeam = numMapHit
+      ? resolveJolpicaConstructorMeta(numMapHit[1].team, numMapHit[1].team)
+      : null;
+    const natFlag = jd.nationality ? resolveF1CountryFlagUrl(jd.nationality) : '';
+    mergedDrivers.push({
+      position: mergedDrivers.length + 1,
+      rank: mergedDrivers.length + 1,
+      driverId: jd.driverId,
+      driverCode: jd.code,
+      driverName: jd.fullName,
+      driverNumber: resolveSeasonDriverNumber(jd.fullName, jd.code, 0, numMapHit ? Number(numMapHit[0]) : 0),
+      nationality: jd.nationality,
+      flagUrl: natFlag,
+      countryFlagUrl: natFlag,
+      headshotUrl:
+        F1_DRIVER_HEADSHOTS[jd.code] ||
+        buildOfficialF1HeadshotUrlFromFullName(jd.fullName),
+      constructorName: resolvedTeam?.name || numMapHit?.[1].team || '',
+      constructorCode: resolvedTeam?.code || numMapHit?.[1].teamCode || '',
+      constructorLogo: resolvedTeam?.logo || F1_LOGOS.F1_MAIN,
+      constructorColor: resolvedTeam?.color || numMapHit?.[1].color || '#8E95A5',
       points: 0,
       wins: 0,
       podiums: 0,
@@ -3124,7 +3356,7 @@ export const OPENF1_2026_DRIVER_NUMBER_MAP: Record<
   44: { code: 'HAM', name: 'Lewis Hamilton', team: 'Ferrari', teamCode: 'FER', color: '#E10600' },
   46: { code: 'BRO', name: 'Luke Browning', team: 'Williams', teamCode: 'WIL', color: '#64C4FF' },
   50: { code: 'HIR', name: 'Ryo Hirakawa', team: 'Haas F1 Team', teamCode: 'HAA', color: '#B6BABD' },
-  51: { code: 'CAM', name: 'Rafael Câmara', team: 'Ferrari', teamCode: 'FER', color: '#E10600' },
+  51: { code: 'CAM', name: 'Rafael Câmara', team: 'Haas F1 Team', teamCode: 'HAA', color: '#B6BABD' },
   55: { code: 'SAI', name: 'Carlos Sainz', team: 'Williams', teamCode: 'WIL', color: '#64C4FF' },
   61: { code: 'ARO', name: 'Paul Aron', team: 'Alpine', teamCode: 'ALP', color: '#FF87BC' },
   62: { code: 'MIN', name: 'Gabriele Minì', team: 'Alpine', teamCode: 'ALP', color: '#FF87BC' },

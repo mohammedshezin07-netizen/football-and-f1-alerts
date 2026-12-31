@@ -31,7 +31,11 @@ import {
 } from '../services/f1AutoSync';
 import { fetchESPNLeagueStandings } from '../services/sportsApi';
 import { OfficialLogo } from './OfficialLogo';
-import { F1DriverAvatar, sanitizeDriverHeadshotPrimaryUrl } from './CircuitSvg';
+import {
+  F1DriverAvatar,
+  buildDriverAvatarFallbackUrls,
+  sanitizeDriverHeadshotPrimaryUrl,
+} from './CircuitSvg';
 import { DriverCareerProfileModal } from './AlarmModalAndDrawers';
 import { F1_LOGOS } from '../data/logos';
 import { SmartAvatar } from './SmartAvatar';
@@ -720,11 +724,33 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                   const isFollowedTeam = followedTeamCodes.includes(
                     drv.constructorCode
                   );
-                  const profile =
-                    driverCareerCache[drv.driverId] ||
+                  const canonicalKey = getCanonicalDriverKey(drv);
+                  const cachedProfile =
+                    driverCareerCache[canonicalKey] ||
                     driverCareerCache[drv.driverCode] ||
-                    DRIVER_CAREER_REGISTRY[drv.driverId] ||
-                    DRIVER_CAREER_REGISTRY[drv.driverCode];
+                    driverCareerCache[drv.driverId];
+                  const isSameDriver = (p?: F1DriverCareerStats): boolean => {
+                    if (!p) return false;
+                    const a = (p.name || '')
+                      .normalize('NFD')
+                      .replace(/[\u0300-\u036f]/g, '')
+                      .toLowerCase()
+                      .trim();
+                    const b = (drv.driverName || '')
+                      .normalize('NFD')
+                      .replace(/[\u0300-\u036f]/g, '')
+                      .toLowerCase()
+                      .trim();
+                    return Boolean(a && b && a === b);
+                  };
+                  const profile =
+                    (isSameDriver(cachedProfile) ? cachedProfile : undefined) ||
+                    (isSameDriver(DRIVER_CAREER_REGISTRY[drv.driverCode])
+                      ? DRIVER_CAREER_REGISTRY[drv.driverCode]
+                      : undefined) ||
+                    (isSameDriver(DRIVER_CAREER_REGISTRY[drv.driverId])
+                      ? DRIVER_CAREER_REGISTRY[drv.driverId]
+                      : undefined);
                   const safeRowConstructor =
                     drv.constructorName &&
                     !/^formula\s*1(\s+(team|constructor))?$/i.test(drv.constructorName.trim())
@@ -738,6 +764,11 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                       : drv.constructorLogo || profile?.constructorLogo || '';
                   const headshot = sanitizeDriverHeadshotPrimaryUrl(
                     drv.headshotUrl || profile?.headshotUrl,
+                    (drv.driverCode || '').toUpperCase(),
+                    drv.driverName
+                  );
+                  const fallbackUrls = buildDriverAvatarFallbackUrls(
+                    drv.driverName,
                     (drv.driverCode || '').toUpperCase()
                   );
                   const number =
@@ -779,6 +810,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                             type="f1-driver"
                             driverIdOrCode={drv.driverCode}
                             primaryUrl={headshot}
+                            fallbackUrls={fallbackUrls}
                             fallbackLabel={number > 0 ? `#${number}` : drv.driverCode}
                             alt={drv.driverName}
                             className="w-full h-full"

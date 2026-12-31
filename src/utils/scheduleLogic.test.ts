@@ -539,9 +539,9 @@ test('Kimi Antonelli headshot URL, 11 deduplicated reserve drivers, George Russe
   } = await import('../services/f1AutoSync');
   const { DRIVER_CAREER_REGISTRY } = await import('../data/seedData');
 
-  // 1. Kimi Antonelli verified working official F1 headshot URL
+  // 1. Kimi Antonelli verified working official F1 headshot URL (no grey silhouette fallback modifier)
   const expectedAntonelliUrl =
-    'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/K/ANDANT01_Kimi_Antonelli/andant01.png';
+    'https://media.formula1.com/content/dam/fom-website/drivers/K/ANDANT01_Kimi_Antonelli/andant01.png';
   assert.equal(F1_DRIVER_HEADSHOTS.ANT, expectedAntonelliUrl);
   assert.equal(
     DRIVER_CAREER_REGISTRY['ANT']?.headshotUrl,

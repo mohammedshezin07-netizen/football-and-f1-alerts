@@ -68,11 +68,22 @@ export function getLocalDriverPhotoCandidates(driverCodeOrId?: string): string[]
   ];
 }
 
+/**
+ * Strips Cloudinary's grey silhouette fallback modifier and OpenF1's 1col transform
+ * so missing rookies/reserves return a clean HTTP 404 instead of a grey silhouette.
+ */
+export function stripF1SilhouetteTransform(url: string): string {
+  return url
+    .trim()
+    .replace(/\/d_driver_fallback_image\.png(?=\/)/i, '')
+    .replace(/\.transform\/1col\/image\.png$/i, '');
+}
+
 export function isValidOfficialMediaUrl(url?: string | null): url is string {
   if (!url || typeof url !== 'string') return false;
-  const trimmed = url.trim();
+  const trimmed = stripF1SilhouetteTransform(url);
   if (!trimmed) return false;
-  if (/silhouette|placeholder|no_image|default_driver|mystery|ANDANT01|CARSAI01/i.test(trimmed)) {
+  if (/silhouette|placeholder|no_image|default_driver|mystery/i.test(trimmed)) {
     return false;
   }
   return (

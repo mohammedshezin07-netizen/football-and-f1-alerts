@@ -1,6 +1,10 @@
 import React from 'react';
 import { CircuitSvgId, TyreCompound } from '../types/sports';
-import { F1_DRIVER_HEADSHOTS } from '../services/f1AutoSync';
+import {
+  F1_DRIVER_HEADSHOTS,
+  buildOfficialF1HeadshotUrlFromFullName,
+} from '../services/f1AutoSync';
+import { stripF1SilhouetteTransform } from '../services/mediaResolver';
 import { SmartAvatar } from './SmartAvatar';
 
 interface CircuitSvgProps {
@@ -228,23 +232,33 @@ export const WhiteTrackMap: React.FC<{
  */
 export function sanitizeDriverHeadshotPrimaryUrl(
   candidateSrc: string | undefined,
-  driverCode: string
+  driverCode: string,
+  driverName?: string
 ): string {
-  const raw = (candidateSrc || '').trim();
+  const raw = candidateSrc ? stripF1SilhouetteTransform(candidateSrc) : '';
   const isInvalidOrSilhouette =
-    !raw ||
-    raw.includes('/drivers/A/ANDANT01') ||
-    raw.includes('/drivers/C/CARSAI01') ||
-    /silhouette|placeholder|no_image|default_driver|mystery/i.test(raw);
+    !raw || /silhouette|placeholder|no_image|default_driver|mystery/i.test(raw);
   if (!isInvalidOrSilhouette) return raw;
   const known = F1_DRIVER_HEADSHOTS[driverCode];
   if (
     known &&
     !/silhouette|placeholder|no_image|default_driver|mystery/i.test(known)
   ) {
-    return known;
+    return stripF1SilhouetteTransform(known);
   }
-  return '';
+  return driverName ? buildOfficialF1HeadshotUrlFromFullName(driverName) : '';
+}
+
+export function buildDriverAvatarFallbackUrls(
+  driverName: string,
+  driverCode: string
+): string[] {
+  const urls: string[] = [];
+  const known = F1_DRIVER_HEADSHOTS[(driverCode || '').toUpperCase()];
+  if (known) urls.push(stripF1SilhouetteTransform(known));
+  const dynamicUrl = buildOfficialF1HeadshotUrlFromFullName(driverName);
+  if (dynamicUrl && !urls.includes(dynamicUrl)) urls.push(dynamicUrl);
+  return urls;
 }
 
 export const F1DriverAvatar: React.FC<{
@@ -274,8 +288,10 @@ export const F1DriverAvatar: React.FC<{
   const resolvedName = driverName || name || resolvedCode;
   const resolvedSrc = sanitizeDriverHeadshotPrimaryUrl(
     headshotUrl || src,
-    resolvedCode
+    resolvedCode,
+    resolvedName
   );
+  const fallbackUrls = buildDriverAvatarFallbackUrls(resolvedName, resolvedCode);
 
   const sizeMap = {
     sm: 'w-8 h-8 text-[10px]',
@@ -294,6 +310,7 @@ export const F1DriverAvatar: React.FC<{
         type="f1-driver"
         driverIdOrCode={resolvedCode}
         primaryUrl={resolvedSrc}
+        fallbackUrls={fallbackUrls}
         fallbackLabel={driverNumber ? `#${driverNumber}` : resolvedCode}
         alt={resolvedName}
         className="w-full h-full"

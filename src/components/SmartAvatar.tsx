@@ -3,12 +3,14 @@ import {
   MediaEntityType,
   getLocalDriverPhotoCandidates,
   isValidOfficialMediaUrl,
+  stripF1SilhouetteTransform,
 } from '../services/mediaResolver';
 
 interface SmartAvatarProps {
   name: string;
   type: MediaEntityType;
   primaryUrl?: string;
+  fallbackUrls?: string[];
   driverIdOrCode?: string;
   fallbackLabel?: string;
   className?: string;
@@ -20,14 +22,16 @@ interface SmartAvatarProps {
 /**
  * Clean, deterministic avatar & logo component (ZERO web-scraping or photo guessing).
  * Priority for `f1-driver`:
- * 1. Local override in `public/drivers/{driverId}.png` / `.webp` / `.jpg`
- * 2. Verified official OpenF1 `headshot_url` / official Formula 1 Media CDN URL
- * 3. Crisp theme-matched `#number` / initials monogram badge
+ * 1. Local override in `public/drivers/{code}.png` / `.webp` / `.jpg`
+ * 2. Live official OpenF1 `headshot_url` (with silhouette/1col modifiers stripped)
+ * 3. Official Formula 1 Media CDN URL (registry or dynamically constructed)
+ * 4. Crisp theme-matched `#number` / initials monogram badge
  */
 export const SmartAvatar: React.FC<SmartAvatarProps> = ({
   name,
   type,
   primaryUrl,
+  fallbackUrls,
   driverIdOrCode,
   fallbackLabel,
   className = '',
@@ -40,16 +44,33 @@ export const SmartAvatar: React.FC<SmartAvatarProps> = ({
     type === 'football-club-logo' ||
     type === 'league-logo';
 
+  const fallbackUrlsKey = (fallbackUrls || []).join('|');
+
   const candidates = useMemo<string[]>(() => {
+    const seen = new Set<string>();
+    const addUnique = (raw?: string | null) => {
+      if (!isValidOfficialMediaUrl(raw)) return;
+      const cleaned = stripF1SilhouetteTransform(raw);
+      if (cleaned && !seen.has(cleaned)) {
+        seen.add(cleaned);
+        list.push(cleaned);
+      }
+    };
     const list: string[] = [];
     if (type === 'f1-driver' && driverIdOrCode) {
-      list.push(...getLocalDriverPhotoCandidates(driverIdOrCode));
+      for (const localCandidate of getLocalDriverPhotoCandidates(driverIdOrCode)) {
+        addUnique(localCandidate);
+      }
     }
-    if (isValidOfficialMediaUrl(primaryUrl)) {
-      list.push(primaryUrl.trim());
+    addUnique(primaryUrl);
+    if (fallbackUrls && fallbackUrls.length > 0) {
+      for (const fb of fallbackUrls) {
+        addUnique(fb);
+      }
     }
     return list;
-  }, [type, driverIdOrCode, primaryUrl]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [type, driverIdOrCode, primaryUrl, fallbackUrlsKey]);
 
   const candidatesKey = candidates.join('|');
   const [idx, setIdx] = useState<number>(0);
