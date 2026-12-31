@@ -1915,11 +1915,27 @@ function resolveJolpicaConstructorMeta(
   if (id.includes('cadillac') || name.toLowerCase().includes('cadillac')) {
     return { code: 'CAD', name: name || 'Cadillac F1', logo: F1_LOGOS.F1_MAIN, color: '#D4AF37' };
   }
+  // Future-proof dynamic fallback for brand-new/rebranded F1 teams (2027, 2028, 2030+)
+  const cleanTokens = `${name} ${id}`
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(
+      (tok) =>
+        tok.length >= 2 &&
+        !/^(f1|team|racing|formula|motorsport|motorsports|scuderia|grand|prix|bwt|oracle|aramco|petronas|kick|moneygram|stake|visa|cash|app|amg)$/i.test(tok)
+    );
+  const derivedCode = (
+    cleanTokens[0]?.slice(0, 3) ||
+    id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 3) ||
+    'NEW'
+  ).toUpperCase();
+  const dynamicPalette = ['#38BDF8', '#A78BFA', '#F472B6', '#34D399', '#FBBF24', '#FB7185', '#60A5FA'];
+  const hash = derivedCode.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
   return {
-    code: (id.slice(0, 3) || 'F1').toUpperCase(),
-    name: name || 'Formula 1 Team',
+    code: derivedCode === 'F1' ? 'NEW' : derivedCode,
+    name: name || (ergastConstructorId || 'Formula 1 Constructor'),
     logo: F1_LOGOS.F1_MAIN,
-    color: '#8E95A5',
+    color: dynamicPalette[hash % dynamicPalette.length],
   };
 }
 

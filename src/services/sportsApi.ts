@@ -507,7 +507,7 @@ export const OFFICIAL_CLUB_ID_REGISTRY: Record<
     canonicalName: 'AEK Athens',
     espnTeamId: '887',
     apiFootballTeamId: 575,
-    logoUrl: FOOTBALL_CLUB_LOGOS.AEK || FOOTBALL_CLUB_LOGOS.RMA,
+    logoUrl: FOOTBALL_CLUB_LOGOS.AEK || '',
   },
   FEN: {
     officialCode: 'FEN',
@@ -528,7 +528,7 @@ export const OFFICIAL_CLUB_ID_REGISTRY: Record<
     canonicalName: 'Racing Santander',
     espnTeamId: '99',
     apiFootballTeamId: 726,
-    logoUrl: FOOTBALL_CLUB_LOGOS.RAC || FOOTBALL_CLUB_LOGOS.RMA,
+    logoUrl: FOOTBALL_CLUB_LOGOS.RAC || '',
   },
   COMO: {
     officialCode: 'COMO',
@@ -563,14 +563,14 @@ export const OFFICIAL_CLUB_ID_REGISTRY: Record<
     canonicalName: 'Atlético Madrid',
     espnTeamId: '1068',
     apiFootballTeamId: 530,
-    logoUrl: FOOTBALL_CLUB_LOGOS.ATM || FOOTBALL_CLUB_LOGOS.RMA,
+    logoUrl: FOOTBALL_CLUB_LOGOS.ATM || '',
   },
   PSG: {
     officialCode: 'PSG',
     canonicalName: 'Paris Saint-Germain',
     espnTeamId: '160',
     apiFootballTeamId: 85,
-    logoUrl: FOOTBALL_CLUB_LOGOS.PSG || FOOTBALL_CLUB_LOGOS.RMA,
+    logoUrl: FOOTBALL_CLUB_LOGOS.PSG || '',
   },
   BVB: {
     officialCode: 'BVB',
@@ -2730,7 +2730,7 @@ export function parseApiFootballV3BrasileiraoStandings(
   const maxPlayed = rows.reduce((max, r) => Math.max(max, r.played), 0);
 
   const table: FootballLeagueTable = {
-    id: 'brasileirao-2026',
+    id: 'league-brasileirao',
     espnSlug: 'bra.1',
     seasonYear,
     leagueName: 'Campeonato Brasileiro Série A',
@@ -2811,14 +2811,14 @@ export async function fetchSantosFCFixturesAndStandings(options?: {
 
   if (!resolvedBrasileiraoTable) {
     resolvedBrasileiraoTable =
-      allEspnTables.find((t) => t.id === 'brasileirao-2026') ||
-      FOOTBALL_LEAGUE_TABLES.find((t) => t.id === 'brasileirao-2026') ||
+      allEspnTables.find((t) => t.id === 'league-brasileirao') ||
+      FOOTBALL_LEAGUE_TABLES.find((t) => t.id === 'league-brasileirao') ||
       FOOTBALL_LEAGUE_TABLES[0];
   }
 
   const updatedLeagueTables = allEspnTables.map((table) => {
     const targetTable =
-      table.id === 'brasileirao-2026' && resolvedBrasileiraoTable
+      table.id === 'league-brasileirao' && resolvedBrasileiraoTable
         ? resolvedBrasileiraoTable
         : table;
     return {

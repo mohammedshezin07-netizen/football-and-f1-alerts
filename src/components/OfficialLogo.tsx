@@ -118,7 +118,7 @@ export const OfficialLogo: React.FC<OfficialLogoProps> = ({
           <rect x="2" y="4" width="20" height="16" rx="3" fill="#0090FF" />
           <path d="M6 16l6-8 4 8H6zm5-2h3l-1.5-3L11 14z" fill="#FFFFFF" />
         </svg>
-      ) : !hasError ? (
+      ) : Boolean(src) && !hasError ? (
         <img
           src={src}
           alt={alt}

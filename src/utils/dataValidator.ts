@@ -11,6 +11,51 @@ import {
  * `apex_pitch_verified_v5_` is purged on boot so stale/wrong tables are wiped out.
  */
 export const VERIFIED_CACHE_PREFIX_V5 = 'apex_pitch_verified_v5_';
+const ACTIVE_CACHE_YEAR_KEY = `${VERIFIED_CACHE_PREFIX_V5}active_year`;
+
+const PRESERVED_PREFERENCE_KEYS = new Set<string>([
+  `${VERIFIED_CACHE_PREFIX_V5}theme`,
+  `${VERIFIED_CACHE_PREFIX_V5}theme_dark`,
+  `${VERIFIED_CACHE_PREFIX_V5}followed_teams_v2`,
+  `${VERIFIED_CACHE_PREFIX_V5}armed_alarms`,
+  `${VERIFIED_CACHE_PREFIX_V5}spoiler_free`,
+  `${VERIFIED_CACHE_PREFIX_V5}clash_settings`,
+  ACTIVE_CACHE_YEAR_KEY,
+]);
+
+/**
+ * Automatically clears stale current-season sports caches when the UTC calendar year
+ * rolls over (e.g., 2026 -> 2027 -> 2030+) while preserving all user preferences.
+ */
+export function purgeStaleYearCaches(currentYear: number = new Date().getUTCFullYear()): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const rawYear = window.localStorage.getItem(ACTIVE_CACHE_YEAR_KEY);
+    const storedYear = rawYear ? parseInt(rawYear, 10) : NaN;
+    if (Number.isFinite(storedYear) && storedYear === currentYear) {
+      return;
+    }
+    if (Number.isFinite(storedYear) && storedYear < currentYear) {
+      const toClear: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (
+          k &&
+          k.startsWith(VERIFIED_CACHE_PREFIX_V5) &&
+          !PRESERVED_PREFERENCE_KEYS.has(k)
+        ) {
+          toClear.push(k);
+        }
+      }
+      for (const k of toClear) {
+        window.localStorage.removeItem(k);
+      }
+    }
+    window.localStorage.setItem(ACTIVE_CACHE_YEAR_KEY, String(currentYear));
+  } catch {
+    // Ignore storage quota / security errors
+  }
+}
 
 export function purgeLegacyLocalStorageKeys(): void {
   if (typeof window === 'undefined') return;
@@ -32,6 +77,7 @@ export function purgeLegacyLocalStorageKeys(): void {
   } catch {
     // Ignore storage quota / security errors
   }
+  purgeStaleYearCaches();
 }
 
 export interface StandingRowValidationResult {
@@ -40,8 +86,8 @@ export interface StandingRowValidationResult {
   sanitizedRow?: FootballStandingRow;
 }
 
-const DEFAULT_CREST_FALLBACK_URL =
-  'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ac/No_image_available.svg/240px-No_image_available.svg.png';
+// Empty string lets <OfficialLogo /> render a clean inline club monogram instead of a third-party placeholder image
+const DEFAULT_CREST_FALLBACK_URL = '';
 
 /**
  * Mathematical Integrity Validator for a single Football standings row:

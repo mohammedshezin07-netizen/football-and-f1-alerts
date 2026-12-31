@@ -105,7 +105,7 @@ export const SUPPORTED_FOOTBALL_LEAGUE_CONFIGS: Array<{
     expectedClubCount: 18,
   },
   {
-    id: 'brasileirao-2026',
+    id: 'league-brasileirao',
     espnSlug: 'bra.1',
     leagueName: 'Campeonato Brasileiro Série A',
     name: 'Brasileirão Série A',
@@ -134,10 +134,10 @@ export const FOOTBALL_LEAGUE_TABLES: FootballLeagueTable[] =
   }));
 
 export const PREMIER_LEAGUE_2025_26_FINAL_TABLE: FootballLeagueTable = {
-  id: 'league-pl-2025',
+  id: 'league-pl-prev',
   espnSlug: 'eng.1',
-  seasonYear: 2025,
-  leagueName: 'Premier League (2025/26)',
+  seasonYear: CURRENT_EURO_SEASON - 1,
+  leagueName: `Premier League (${CURRENT_EURO_SEASON - 1}/${String(CURRENT_EURO_SEASON % 100).padStart(2, '0')})`,
   name: 'Premier League',
   shortName: 'Premier League',
   country: 'England',
