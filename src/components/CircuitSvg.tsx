@@ -6,111 +6,166 @@ interface CircuitSvgProps {
   circuitId: CircuitSvgId | string;
   className?: string;
   strokeColorClass?: string;
+  cutoutColor?: string;
 }
 
+/**
+ * Official-style F1 circuit outline silhouettes (viewBox 0 0 120 76)
+ * Traced faithfully against the 24-race reference schedule screenshots.
+ * Rendered as a crisp double-rail hollow outline (bold outer rail + inner card cutout).
+ */
 const CIRCUIT_PATHS: Record<string, string> = {
-  interlagos:
-    'M 12 34 C 8 24, 15 10, 32 11 C 48 12, 66 16, 68 28 C 70 39, 50 44, 38 38 C 30 34, 35 23, 46 25 C 55 26, 52 36, 33 42 C 20 45, 14 40, 12 34 Z',
-  vegas:
-    'M 10 38 L 64 38 C 72 38, 74 26, 66 21 L 48 21 C 42 21, 40 12, 28 12 C 18 12, 12 19, 12 28 Z',
-  lusail:
-    'M 12 38 L 62 38 C 70 38, 70 24, 58 24 L 45 24 C 39 24, 42 12, 32 12 C 21 12, 24 26, 16 26 C 10 26, 9 38, 12 38 Z',
-  yas_marina:
-    'M 10 35 L 46 35 L 52 14 L 68 14 L 65 38 L 28 41 L 12 24 Z',
-  monaco:
-    'M 10 35 C 16 20, 32 12, 50 14 C 65 16, 70 24, 62 32 C 50 39, 32 34, 21 40 C 13 43, 8 40, 10 35 Z',
-  silverstone:
-    'M 16 38 L 32 12 L 56 15 L 68 29 L 51 40 L 32 35 Z',
-  monza:
-    'M 10 35 L 62 35 C 70 35, 70 21, 59 18 L 24 15 C 13 15, 8 26, 10 35 Z',
+  // Round 1 — Bahrain International Circuit (Sakhir)
   bahrain:
-    'M 12 38 L 62 38 L 66 24 L 46 14 L 28 24 L 38 30 L 18 30 L 14 16 L 10 28 Z',
+    'M 14 60 L 103 60 C 108 60, 109 54, 105 49 L 87 30 C 83 26, 78 27, 75 32 L 69 43 C 66 47, 60 45, 59 40 L 58 26 C 57 21, 51 20, 48 25 L 40 39 C 38 43, 33 41, 32 36 L 28 17 C 27 12, 20 13, 18 19 L 11 53 C 10 57, 11 60, 14 60 Z',
+
+  // Round 2 — Jeddah Corniche Circuit (Saudi Arabia)
   jeddah:
-    'M 10 34 C 24 28, 44 20, 68 16 C 72 18, 66 26, 48 32 C 30 37, 16 40, 10 34 Z',
+    'M 11 62 L 26 57 C 31 55, 36 51, 41 47 L 56 36 C 62 31, 69 27, 76 23 L 94 14 C 102 10, 109 13, 105 18 L 93 26 C 85 32, 76 37, 67 43 L 52 50 C 44 54, 37 58, 29 61 L 16 64 C 11 65, 9 63, 11 62 Z',
+
+  // Round 3 — Albert Park (Australia / Melbourne)
   albert_park:
-    'M 14 34 C 18 18, 38 12, 58 18 C 68 22, 66 36, 48 38 C 32 40, 18 39, 14 34 Z',
+    'M 16 40 L 16 25 C 16 17, 25 13, 33 17 L 43 22 C 47 24, 52 24, 56 26 L 68 35 C 74 39, 82 40, 91 41 L 103 43 C 108 44, 109 50, 104 54 L 91 58 C 82 60, 74 59, 64 56 L 48 53 C 39 51, 31 50, 22 48 C 17 47, 16 44, 16 40 Z',
+
+  // Round 4 — Suzuka Circuit (Japan — iconic figure-8 crossover)
   suzuka:
-    'M 12 32 C 20 16, 36 16, 42 26 C 48 36, 64 34, 68 22 C 64 12, 46 14, 38 24 C 30 34, 18 40, 12 32 Z',
+    'M 11 26 L 23 30 C 31 32, 39 32, 47 28 L 57 22 C 63 18, 70 19, 76 23 L 88 32 C 95 37, 102 44, 107 52 C 109 56, 105 61, 99 58 L 89 48 C 82 41, 74 36, 66 36 C 59 36, 54 41, 48 45 L 41 49 C 35 53, 28 48, 26 42 L 24 34 L 13 30 C 9 28, 9 25, 11 26 Z',
+
+  // Round 5 — Shanghai International Circuit (China)
   shanghai:
-    'M 12 36 L 62 36 L 64 20 L 36 22 C 26 22, 26 12, 36 12 C 44 12, 44 20, 36 26 L 14 26 Z',
+    'M 11 60 L 107 60 C 110 60, 110 56, 106 54 L 91 48 C 84 45, 81 38, 86 33 L 96 24 C 99 21, 96 15, 90 16 L 78 19 C 72 20, 68 24, 66 30 L 62 42 C 60 47, 52 46, 50 40 L 49 23 C 49 14, 59 11, 65 15 C 70 18, 69 25, 62 27 L 55 29 C 50 30, 48 34, 46 39 L 38 52 L 13 54 C 9 54, 8 60, 11 60 Z',
+
+  // Round 6 — Miami International Autodrome
   miami:
-    'M 10 30 L 42 28 L 66 22 C 70 26, 66 36, 52 36 L 26 36 C 14 36, 8 34, 10 30 Z',
-  imola:
-    'M 10 34 L 36 26 L 64 20 L 68 30 L 40 36 L 14 38 Z',
+    'M 13 48 L 41 48 L 52 41 C 57 38, 62 39, 66 43 L 77 45 L 97 44 C 106 43, 109 35, 104 29 L 94 21 C 89 17, 81 18, 76 23 L 66 31 C 61 35, 55 34, 49 30 L 35 22 C 29 19, 22 22, 18 28 L 12 40 C 10 45, 10 48, 13 48 Z',
+
+  // Round 7 — Circuit Gilles Villeneuve (Canada / Montreal)
   montreal:
-    'M 10 32 L 58 24 L 68 28 L 54 36 L 20 38 Z',
-  barcelona:
-    'M 12 36 L 62 36 C 68 32, 64 18, 50 18 L 24 20 C 14 22, 10 30, 12 36 Z',
-  red_bull_ring:
-    'M 14 36 L 60 34 L 64 16 L 38 20 L 28 14 L 14 24 Z',
-  hungaroring:
-    'M 14 36 L 56 36 C 64 32, 62 18, 48 16 C 36 14, 34 26, 24 22 C 14 20, 10 28, 14 36 Z',
-  spa:
-    'M 14 38 L 28 14 L 58 18 L 66 32 L 42 36 L 26 28 Z',
-  zandvoort:
-    'M 14 36 L 54 36 C 64 32, 64 16, 48 16 C 36 16, 38 28, 26 26 L 14 28 Z',
-  baku:
-    'M 10 36 L 66 36 L 66 18 L 42 18 L 40 28 L 16 28 L 10 36 Z',
-  marina_bay:
-    'M 12 36 L 58 36 L 64 20 L 42 16 L 36 26 L 16 24 Z',
-  cota:
-    'M 12 36 L 36 14 L 66 26 L 52 38 L 28 32 Z',
-  mexico:
-    'M 12 36 L 62 36 L 64 24 L 40 24 L 38 14 L 22 18 L 22 30 L 12 30 Z',
+    'M 12 24 L 38 29 C 54 32, 72 37, 89 44 L 106 51 C 110 53, 109 57, 103 57 L 83 55 C 67 53, 50 49, 34 44 L 22 39 C 16 37, 13 33, 12 28 C 11 25, 11 24, 12 24 Z',
+
+  // Round 8 — Circuit de Monaco
+  monaco:
+    'M 12 58 C 10 52, 12 43, 18 35 L 28 24 C 35 17, 45 14, 56 15 L 72 17 C 81 18, 88 21, 96 22 C 105 23, 108 29, 102 35 L 91 40 C 83 43, 76 41, 69 36 C 63 32, 57 34, 52 39 L 41 46 C 34 51, 29 50, 23 55 L 17 61 C 14 63, 13 61, 12 58 Z',
+
+  // Round 9 — Autódromo Internacional do Algarve (Portugal / Portimão)
   portimao:
-    'M 12 36 L 60 36 C 66 30, 62 16, 48 16 L 32 24 L 22 16 L 12 26 Z',
+    'M 16 58 L 102 58 C 108 58, 109 52, 105 47 L 91 31 C 85 24, 76 22, 68 26 L 61 30 C 56 32, 52 29, 51 24 L 50 18 C 48 13, 40 13, 35 17 L 23 26 C 17 30, 14 38, 14 48 C 14 55, 14 58, 16 58 Z',
+
+  // Round 10 — Silverstone Circuit (Great Britain)
+  silverstone:
+    'M 14 46 L 26 24 C 29 19, 36 17, 43 20 L 58 26 C 64 28, 70 25, 74 20 L 82 14 C 89 10, 96 14, 98 22 L 104 42 C 106 49, 102 56, 94 58 L 76 61 C 67 62, 60 58, 53 53 L 40 48 C 33 46, 26 51, 20 55 C 14 58, 11 52, 14 46 Z',
+
+  // Round 11 — Red Bull Ring (Austria / Spielberg)
+  red_bull_ring:
+    'M 13 24 L 68 17 C 75 16, 80 21, 78 27 L 70 40 C 67 45, 71 50, 77 50 L 97 50 C 105 50, 108 56, 101 60 L 66 63 C 56 64, 48 59, 41 52 L 16 32 C 11 28, 10 25, 13 24 Z',
+
+  // Round 12 — Spa-Francorchamps (Belgium)
+  spa:
+    'M 11 61 L 31 39 L 47 20 C 52 14, 60 13, 68 16 L 94 26 C 104 30, 109 38, 105 45 L 95 57 C 90 62, 82 60, 76 54 L 66 44 C 61 39, 55 41, 50 46 L 37 56 C 30 61, 22 61, 14 63 C 10 64, 9 63, 11 61 Z',
+
+  // Round 13 — Hungaroring (Hungary / Budapest)
+  hungaroring:
+    'M 28 15 L 28 57 C 28 62, 34 64, 40 62 L 62 56 C 72 53, 81 51, 89 48 C 96 45, 99 39, 96 33 L 89 23 C 85 18, 78 19, 73 24 L 67 32 C 62 38, 54 37, 49 32 L 38 19 C 34 14, 28 12, 28 15 Z',
+
+  // Round 14 — Autodromo Nazionale Monza (Italy)
+  monza:
+    'M 15 17 L 19 42 C 21 51, 28 58, 38 59 L 100 61 C 107 61, 109 56, 104 52 L 88 45 C 76 40, 63 39, 50 38 L 35 37 C 29 36, 26 32, 25 25 L 24 17 C 23 12, 14 12, 15 17 Z',
+
+  // Round 15 — Madring (Spain / Madrid)
   madrid:
-    'M 12 34 L 46 34 C 58 34, 68 24, 62 16 C 54 10, 38 16, 32 24 L 14 24 Z',
+    'M 18 62 L 18 39 C 18 32, 24 27, 32 27 L 48 27 C 55 27, 61 23, 66 19 C 72 14, 81 13, 89 15 L 102 18 C 108 20, 109 27, 104 31 L 94 35 C 88 37, 83 34, 78 33 C 71 31, 66 36, 62 42 L 56 51 C 52 57, 46 59, 39 59 L 25 64 C 20 66, 18 65, 18 62 Z',
+
+  // Round 16 — Baku City Circuit (Azerbaijan)
+  baku:
+    'M 11 26 L 26 20 L 42 25 C 50 28, 57 32, 66 36 L 104 54 C 109 56, 108 62, 102 61 L 60 44 C 52 41, 45 43, 39 46 L 22 46 C 14 46, 10 40, 10 34 C 10 30, 10 27, 11 26 Z',
+
+  // Round 17 — Istanbul Park (Türkiye)
   istanbul:
-    'M 14 36 L 54 36 L 64 22 L 46 14 L 32 22 L 18 18 L 12 28 Z',
+    'M 13 59 L 97 59 C 105 59, 108 53, 103 48 L 89 40 C 85 37, 87 31, 93 29 L 103 24 C 108 21, 106 14, 99 14 L 82 15 C 72 16, 64 21, 58 29 L 47 41 C 41 47, 33 48, 24 50 L 14 53 C 10 54, 10 59, 13 59 Z',
+
+  // Round 18 — Marina Bay Street Circuit (Singapore)
+  marina_bay:
+    'M 12 46 L 18 30 C 21 22, 29 19, 38 22 L 54 27 C 63 30, 72 28, 82 28 L 99 28 C 106 28, 109 34, 105 40 L 96 51 C 90 57, 82 57, 74 52 L 62 45 C 55 41, 47 43, 40 49 L 25 56 C 16 59, 10 54, 12 46 Z',
+
+  // Round 19 — Circuit of the Americas (United States / Austin)
+  cota:
+    'M 11 40 L 34 61 C 38 64, 43 62, 46 57 L 54 44 C 58 38, 65 37, 71 42 L 80 48 C 86 52, 92 49, 98 44 L 106 36 C 110 32, 107 26, 101 25 L 81 20 C 69 17, 56 17, 45 20 L 24 27 C 16 29, 12 34, 11 40 Z',
+
+  // Round 20 — Autódromo Hermanos Rodríguez (Mexico City)
+  mexico:
+    'M 13 21 L 78 21 C 88 21, 95 27, 97 37 L 100 54 C 101 60, 96 63, 90 61 L 78 56 C 72 54, 67 56, 62 60 C 56 63, 49 61, 45 55 L 41 47 C 38 41, 32 39, 25 39 L 15 39 C 10 39, 10 32, 14 29 L 22 25 L 13 21 Z',
+
+  // Round 21 — Interlagos (Brazil / São Paulo)
+  interlagos:
+    'M 18 54 C 11 47, 11 33, 21 23 C 33 13, 56 12, 78 16 C 95 19, 107 28, 105 40 C 103 50, 90 56, 75 56 C 63 56, 56 49, 57 40 C 58 33, 66 29, 73 32 C 80 35, 79 44, 68 48 L 39 58 C 29 61, 22 58, 18 54 Z',
+
+  // Round 22 — Las Vegas Strip Circuit
+  vegas:
+    'M 12 58 L 103 58 C 109 58, 110 52, 108 45 L 103 25 C 102 20, 97 19, 92 22 L 84 26 L 46 26 C 40 26, 37 22, 37 16 C 37 12, 31 12, 29 17 L 26 28 C 25 33, 19 36, 13 36 C 9 36, 9 42, 11 48 L 12 58 Z',
+
+  // Round 23 — Lusail International Circuit (Qatar)
+  lusail:
+    'M 13 58 L 36 58 C 44 58, 52 55, 59 49 L 76 35 C 83 30, 91 31, 96 37 L 103 45 C 107 49, 110 45, 108 39 L 102 22 C 99 15, 91 13, 85 18 L 76 26 C 70 30, 62 28, 58 21 L 54 14 C 50 9, 43 12, 43 19 L 44 35 C 44 41, 38 44, 32 42 L 19 37 C 13 35, 9 40, 10 48 C 10 54, 11 58, 13 58 Z',
+
+  // Round 24 — Yas Marina Circuit (Abu Dhabi)
+  yas_marina:
+    'M 13 59 L 38 56 C 44 55, 50 56, 56 54 L 96 46 C 104 44, 108 38, 103 33 L 86 20 C 78 14, 67 13, 56 17 L 41 24 C 33 28, 25 34, 21 42 L 12 55 C 10 58, 11 59, 13 59 Z M 55 24 L 66 24 L 66 47 L 55 47 Z',
+
+  // Historical Circuits (2024 / 2025 Seasons)
+  barcelona:
+    'M 14 55 L 101 55 C 108 55, 109 47, 103 40 L 89 24 C 82 17, 72 15, 62 18 L 36 27 C 24 31, 14 39, 12 49 C 11 53, 12 55, 14 55 Z',
+
+  imola:
+    'M 12 47 L 42 35 L 72 22 C 84 17, 97 19, 105 28 C 110 34, 106 43, 98 46 L 62 54 L 18 59 C 11 60, 9 52, 12 47 Z',
 };
 
 export const CircuitSvg: React.FC<CircuitSvgProps> = ({
   circuitId,
-  className = 'w-12 h-9',
-  strokeColorClass = 'text-white',
+  className = 'w-16 h-11',
+  strokeColorClass = 'text-[var(--text-primary)]',
+  cutoutColor = 'var(--track-cutout, var(--bg-card))',
 }) => {
   const normalizedId = circuitId === 'catalunya' ? 'barcelona' : circuitId;
   const dPath = CIRCUIT_PATHS[normalizedId];
 
   if (!dPath) {
-    // Neutral checkered motorsport track placeholder when circuit layout is genuinely unmapped
     return (
       <svg
-        viewBox="0 0 80 50"
+        viewBox="0 0 120 76"
         fill="none"
         className={className}
         aria-label={`${circuitId} circuit layout placeholder`}
       >
         <rect
-          x="10"
-          y="10"
-          width="60"
-          height="30"
-          rx="14"
+          x="16"
+          y="18"
+          width="88"
+          height="40"
+          rx="18"
           stroke="currentColor"
-          strokeWidth="2"
-          strokeDasharray="4 4"
+          strokeWidth="3"
+          strokeDasharray="6 6"
           className={`${strokeColorClass} opacity-45`}
         />
         <line
-          x1="34"
-          y1="25"
-          x2="46"
-          y2="25"
+          x1="48"
+          y1="38"
+          x2="72"
+          y2="38"
           stroke="currentColor"
-          strokeWidth="2.5"
+          strokeWidth="3.5"
           strokeLinecap="round"
-          className={`${strokeColorClass} opacity-60`}
+          className={`${strokeColorClass} opacity-55`}
         />
-        <circle cx="40" cy="10" r="2.6" className="fill-[#E10600]" />
       </svg>
     );
   }
 
+  // Iconic official F1 double-rail hollow outline:
+  // Outer thick stroke in theme foreground + inner stroke matching card surface.
   return (
     <svg
-      viewBox="0 0 80 50"
+      viewBox="0 0 120 76"
       fill="none"
       className={className}
       aria-label={`${circuitId} Circuit Track Map`}
@@ -118,20 +173,26 @@ export const CircuitSvg: React.FC<CircuitSvgProps> = ({
       <path
         d={dPath}
         stroke="currentColor"
-        strokeWidth="2.8"
+        strokeWidth="6.2"
         strokeLinecap="round"
         strokeLinejoin="round"
         className={strokeColorClass}
       />
-      <circle cx="16" cy="35" r="2.8" className="fill-[#E10600]" />
+      <path
+        d={dPath}
+        stroke={cutoutColor}
+        strokeWidth="2.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 };
 
 /**
- * Official F1 App Circuit Layout Map (`w-24 h-16`).
- * Renders the official F1 media track carbon icon (when available) or custom SVG path,
- * and falls back cleanly to a neutral placeholder if unmapped.
+ * Official-Style F1 Circuit Silhouette Component.
+ * Uses the crisp double-lined hollow SVG outline directly for instant rendering,
+ * razor-sharp scaling on every DPI, offline support, and seamless 5-theme contrast.
  */
 export const WhiteTrackMap: React.FC<{
   circuitId: CircuitSvgId | string;
@@ -139,64 +200,24 @@ export const WhiteTrackMap: React.FC<{
   hostName?: string;
   alt?: string;
   className?: string;
+  isHero?: boolean;
 }> = ({
   circuitId,
-  trackMapUrl,
-  hostName,
   alt = 'Circuit layout',
-  className = 'w-24 h-16',
+  className = 'w-[96px] h-[58px]',
+  isHero = false,
 }) => {
-  const [imgFailed, setImgFailed] = useState(false);
-
-  useEffect(() => {
-    setImgFailed(false);
-  }, [circuitId, trackMapUrl, hostName]);
-
-  const normalizedHostForF1Media = hostName
-    ? hostName
-        .split(' - ')[0]
-        .replace('Spain (Barcelona)', 'Spain')
-        .replace('Mexico City', 'Mexico')
-        .replace('Türkiye', 'Turkey')
-        .replace('Sakhir', 'Bahrain')
-        .trim()
-    : '';
-  const isCustomCircuitOnly =
-    /madrid|madring|istanbul|portim/i.test(hostName || '') ||
-    circuitId === 'madrid' ||
-    circuitId === 'istanbul' ||
-    circuitId === 'portimao' ||
-    circuitId === 'unknown';
-  const hasOfficialCarbonPng =
-    Boolean(normalizedHostForF1Media) && !isCustomCircuitOnly;
-  const resolvedTrackUrl =
-    trackMapUrl ||
-    (hasOfficialCarbonPng
-      ? `https://media.formula1.com/image/upload/f_auto,c_limit,w_300,q_auto/content/dam/fom-website/2018-redesign-assets/Track%20icons%204x3/${encodeURIComponent(
-          normalizedHostForF1Media
-        )}%20carbon.png`
-      : undefined);
-
   return (
     <div
-      className={`relative flex items-center justify-center shrink-0 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-1.5 ${className}`}
+      className={`relative flex items-center justify-center shrink-0 ${className}`}
+      title={alt}
     >
-      {resolvedTrackUrl && !imgFailed ? (
-        <img
-          src={resolvedTrackUrl}
-          alt={`${alt} Circuit Track Map`}
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          onError={() => setImgFailed(true)}
-          className="w-full h-full object-contain f1-track-map-img opacity-95 select-none"
-        />
-      ) : (
-        <CircuitSvg
-          circuitId={circuitId}
-          className="w-full h-full"
-          strokeColorClass="text-[var(--text-primary)]"
-        />
-      )}
+      <CircuitSvg
+        circuitId={circuitId}
+        className="w-full h-full"
+        strokeColorClass={isHero ? 'text-[#F8FAFC]' : 'text-[var(--text-primary)]'}
+        cutoutColor={isHero ? 'var(--hero-cutout, #141216)' : 'var(--bg-card)'}
+      />
     </div>
   );
 };
@@ -228,6 +249,7 @@ export const F1DriverAvatar: React.FC<{
   className = '',
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
+
   const resolvedCode = (driverCode || code || 'F1').toUpperCase();
   const resolvedName = driverName || name || resolvedCode;
   const candidateSrc = headshotUrl || src || '';
@@ -238,6 +260,10 @@ export const F1DriverAvatar: React.FC<{
     (!isLegacyBrokenUrl && candidateSrc) ||
     F1_DRIVER_HEADSHOTS[resolvedCode] ||
     '';
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [resolvedSrc]);
 
   const sizeMap = {
     sm: 'w-8 h-8 text-[10px]',

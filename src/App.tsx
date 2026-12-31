@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   Bell,
@@ -39,6 +39,7 @@ import {
   LiveF1State,
   LiveFootballState,
   PrefetchCacheEntry,
+  TeamInfo,
 } from './types/sports';
 import {
   buildPrefetchEntry,
@@ -58,6 +59,7 @@ import {
 } from './services/sportsApi';
 import { purgeLegacyLocalStorageKeys } from './utils/dataValidator';
 import {
+  getCachedDynamicF1Teams,
   syncF1RosterAndStandings,
   VERIFIED_ROSTER_TRANSFERS,
 } from './services/f1AutoSync';
@@ -259,6 +261,17 @@ export default function App() {
     F1ConstructorStandingRow[]
   >(F1_CONSTRUCTOR_STANDINGS_2026);
 
+  const [dynamicF1Teams, setDynamicF1Teams] = useState<TeamInfo[]>(() => {
+    const cached = getCachedDynamicF1Teams();
+    if (cached.length > 0) return cached;
+    return ALL_TEAMS.filter((t) => t.sport === 'F1');
+  });
+
+  const combinedAllTeams = useMemo<TeamInfo[]>(() => {
+    const footballOnly = ALL_TEAMS.filter((t) => t.sport === 'FOOTBALL');
+    return [...footballOnly, ...dynamicF1Teams];
+  }, [dynamicF1Teams]);
+
   const [footballLeagueTables, setFootballLeagueTables] = useState<
     FootballLeagueTable[]
   >(() =>
@@ -459,6 +472,9 @@ export default function App() {
         if (cancelled) return;
         setDriverStandings(res.standings);
         setConstructorStandings(res.constructorStandings);
+        if (res.f1Teams && res.f1Teams.length > 0) {
+          setDynamicF1Teams(res.f1Teams);
+        }
         setDriverCareerCache((prev) => ({ ...prev, ...res.careerRegistry }));
         setRosterTransfers(res.transferEvents);
       })
@@ -541,6 +557,9 @@ export default function App() {
       setLiveApiSources(verified.sources);
       setDriverStandings(rosterSync.standings);
       setConstructorStandings(rosterSync.constructorStandings);
+      if (rosterSync.f1Teams && rosterSync.f1Teams.length > 0) {
+        setDynamicF1Teams(rosterSync.f1Teams);
+      }
       setDriverCareerCache((prev) => ({
         ...prev,
         ...rosterSync.careerRegistry,
@@ -1177,7 +1196,7 @@ export default function App() {
             <ScheduleTab
               matches={matches}
               f1Weekends={f1Weekends}
-              allTeams={ALL_TEAMS}
+              allTeams={combinedAllTeams}
               followedTeamCodes={followedTeamCodes}
               armedAlarms={armedAlarms}
               isOnline={isOnline}
@@ -1238,7 +1257,7 @@ export default function App() {
 
           {activeTab === 'TEAMS_ALERTS' && (
             <TeamsAlertsTab
-              allTeams={ALL_TEAMS}
+              allTeams={combinedAllTeams}
               followedTeamCodes={followedTeamCodes}
               onToggleFollowTeam={handleToggleFollowTeam}
               armedAlarms={armedAlarms}

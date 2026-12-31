@@ -34,6 +34,7 @@
     --accent-secondary-soft: rgba(225, 6, 0, 0.14);
     --accent-gold: #F59E0B;
     --hero-gradient: linear-gradient(135deg, #181B22 0%, #111318 55%, #2D0B0E 100%);
+    --hero-cutout: #1A1317;
     --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
     --track-filter: brightness(0) invert(1);
   }
@@ -57,6 +58,7 @@
     --accent-secondary-soft: rgba(220, 38, 38, 0.10);
     --accent-gold: #B45309;
     --hero-gradient: linear-gradient(135deg, #1E293B 0%, #0F172A 60%, #450A0A 100%);
+    --hero-cutout: #26141B;
     --card-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
     --track-filter: brightness(0) saturate(100%) opacity(0.85);
   }
@@ -80,6 +82,7 @@
     --accent-secondary-soft: rgba(245, 158, 11, 0.14);
     --accent-gold: #F59E0B;
     --hero-gradient: linear-gradient(135deg, #1E1415 0%, #141213 50%, #3E0908 100%);
+    --hero-cutout: #241010;
     --card-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
     --track-filter: brightness(0) invert(1);
   }
@@ -103,6 +106,7 @@
     --accent-secondary-soft: rgba(56, 189, 248, 0.14);
     --accent-gold: #FBBF24;
     --hero-gradient: linear-gradient(135deg, #132436 0%, #0D1926 55%, #07332C 100%);
+    --hero-cutout: #0A2528;
     --card-shadow: 0 2px 6px rgba(0, 8, 16, 0.45);
     --track-filter: brightness(0) invert(1);
   }
@@ -126,6 +130,7 @@
     --accent-secondary-soft: rgba(245, 158, 11, 0.14);
     --accent-gold: #E5C158;
     --hero-gradient: linear-gradient(135deg, #211C12 0%, #13110C 55%, #3B2D0E 100%);
+    --hero-cutout: #241D0E;
     --card-shadow: 0 2px 8px rgba(0, 0, 0, 0.50);
     --track-filter: brightness(0) invert(0.95) sepia(0.35) saturate(1.4);
   }
@@ -305,4 +310,93 @@
 
 .bg-\[\#F8FAFC\].text-\[\#0A0A0C\].border-\[\#F8FAFC\] {
   border-color: var(--accent-primary) !important;
+}
+
+/* ============================================================================
+   CUSTOM ANIMATED SVG MICRO-ICONS (60fps GPU-accelerated, reduced-motion safe)
+   ============================================================================ */
+@keyframes apexPulse {
+  0%, 100% { transform: scale(1); opacity: 0.75; }
+  50% { transform: scale(1.16); opacity: 1; }
+}
+
+@keyframes apexDot {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+
+@keyframes apexWave {
+  0%, 100% { transform: rotate(0deg) skewY(0deg); }
+  25% { transform: rotate(-2.5deg) skewY(-2deg); }
+  75% { transform: rotate(2.5deg) skewY(2deg); }
+}
+
+@keyframes apexRing {
+  0%, 72%, 100% { transform: rotate(0deg); }
+  78% { transform: rotate(10deg); }
+  84% { transform: rotate(-9deg); }
+  90% { transform: rotate(6deg); }
+  95% { transform: rotate(-4deg); }
+}
+
+@keyframes apexRadar {
+  0% { opacity: 0.8; transform: scale(0.92); }
+  50% { opacity: 0.25; transform: scale(1.06); }
+  100% { opacity: 0.8; transform: scale(0.92); }
+}
+
+@keyframes apexOrbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.apex-anim-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: apexPulse 3.2s ease-in-out infinite;
+}
+
+.apex-anim-dot {
+  animation: apexDot 2.2s ease-in-out infinite;
+}
+
+.apex-anim-wave {
+  animation: apexWave 3s ease-in-out infinite;
+}
+
+.apex-anim-ring {
+  animation: apexRing 3.6s ease-in-out infinite;
+}
+
+.apex-anim-radar-1 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: apexRadar 2.8s ease-in-out infinite;
+}
+
+.apex-anim-radar-2 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: apexRadar 2.8s ease-in-out 0.9s infinite;
+}
+
+.apex-anim-orbit {
+  animation: apexOrbit 9s linear infinite;
+}
+
+.apex-anim-orbit-fast {
+  animation: apexOrbit 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apex-anim-pulse,
+  .apex-anim-dot,
+  .apex-anim-wave,
+  .apex-anim-ring,
+  .apex-anim-radar-1,
+  .apex-anim-radar-2,
+  .apex-anim-orbit,
+  .apex-anim-orbit-fast {
+    animation: none !important;
+  }
 }

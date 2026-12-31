@@ -9,6 +9,7 @@ import {
   F1SessionResultEntry,
   F1StartingGridEntry,
   F1Weekend,
+  TeamInfo,
   TyreCompound,
 } from '../types/sports';
 import { F1_LOGOS, GP_FLAGS, resolveF1CircuitSvgId, resolveF1CountryFlagUrl } from '../data/logos';
@@ -1849,6 +1850,7 @@ export interface SyncedF1RosterPayload {
   driverStandings: F1DriverStandingRow[];
   standings: F1DriverStandingRow[];
   constructorStandings: F1ConstructorStandingRow[];
+  f1Teams?: TeamInfo[];
   transfers: F1RosterTransferEvent[];
   transferEvents: F1RosterTransferEvent[];
   careerRegistry: Record<string, F1DriverCareerStats>;
@@ -2314,18 +2316,113 @@ export async function fetchF1StandingsBySeason(
   };
 }
 
+const F1_DYNAMIC_TEAMS_CACHE_KEY = 'apex_pitch_verified_v5_dynamic_f1_teams';
+
+export function getCachedDynamicF1Teams(): TeamInfo[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(F1_DYNAMIC_TEAMS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      Array.isArray(parsed.__data) &&
+      parsed.__data.length >= 8 &&
+      typeof parsed.__cachedAtMs === 'number' &&
+      Date.now() - parsed.__cachedAtMs < 7 * 24 * 60 * 60 * 1000
+    ) {
+      return parsed.__data as TeamInfo[];
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return [];
+}
+
+function saveDynamicF1TeamsCache(teams: TeamInfo[]): void {
+  if (typeof window === 'undefined' || teams.length === 0) return;
+  try {
+    window.localStorage.setItem(
+      F1_DYNAMIC_TEAMS_CACHE_KEY,
+      JSON.stringify({ __cachedAtMs: Date.now(), __data: teams })
+    );
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function buildDynamicF1ConstructorTeams(
+  constructorStandings: F1ConstructorStandingRow[],
+  driverStandings: F1DriverStandingRow[],
+  extraTeamNames: Array<{ name: string; color?: string }> = []
+): TeamInfo[] {
+  const byCode = new Map<string, TeamInfo>();
+
+  const register = (rawName: string, rawId?: string, rawColor?: string, rawLogo?: string) => {
+    if (!rawName && !rawId) return;
+    const mapped = resolveJolpicaConstructorMeta(rawId || rawName, rawName);
+    const code = mapped.code;
+    if (!code || code === 'F1' || /formula\s*1\s*team$/i.test(mapped.name) || byCode.has(code)) return;
+    const cleanColor =
+      rawColor && /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : mapped.color;
+    byCode.set(code, {
+      id: `f1-${code.toLowerCase()}`,
+      name: mapped.name || rawName,
+      shortName: mapped.name || rawName,
+      code,
+      sport: 'F1',
+      logoUrl: rawLogo || mapped.logo || F1_LOGOS.F1_MAIN,
+      primaryColor: cleanColor,
+      competition: 'Formula 1',
+    });
+  };
+
+  for (const c of constructorStandings) {
+    register(c.constructorName, c.constructorCode, c.constructorColor, c.constructorLogo);
+  }
+  for (const d of driverStandings) {
+    register(d.constructorName, d.constructorCode, d.constructorColor, d.constructorLogo);
+  }
+  for (const ex of extraTeamNames) {
+    register(ex.name, undefined, ex.color);
+  }
+
+  return Array.from(byCode.values()).sort((a, b) =>
+    a.shortName.localeCompare(b.shortName)
+  );
+}
+
 export async function syncF1RosterAndStandings(
   forceRefresh = false
 ): Promise<SyncedF1RosterPayload> {
   const currentYear = new Date().getUTCFullYear();
-  const [openF1Drivers, currentSeasonStandings] = await Promise.all([
-    fetchWithResilience<any[]>('https://api.openf1.org/v1/drivers?session_key=latest', {
-      ttlMs: TTL_SCHEDULE_ROSTER_MS,
-      cacheKey: 'openf1_latest_drivers',
-      forceRefresh,
-    }),
-    fetchF1StandingsBySeason(currentYear, forceRefresh),
-  ]);
+  const [openF1Drivers, jolpicaConstructorsRaw, jolpicaDriversRaw, currentSeasonStandings] =
+    await Promise.all([
+      fetchWithResilience<any[]>('https://api.openf1.org/v1/drivers?session_key=latest', {
+        ttlMs: TTL_SCHEDULE_ROSTER_MS,
+        cacheKey: 'openf1_latest_drivers',
+        forceRefresh,
+      }),
+      fetchWithResilience<any>(
+        'https://api.jolpi.ca/ergast/f1/current/constructors.json',
+        {
+          ttlMs: TTL_SCHEDULE_ROSTER_MS,
+          cacheKey: `jolpica_constructors_${currentYear}`,
+          forceRefresh,
+          timeoutMs: 3500,
+        }
+      ).catch(() => null),
+      fetchWithResilience<any>(
+        'https://api.jolpi.ca/ergast/f1/current/drivers.json',
+        {
+          ttlMs: TTL_SCHEDULE_ROSTER_MS,
+          cacheKey: `jolpica_drivers_${currentYear}`,
+          forceRefresh,
+          timeoutMs: 3500,
+        }
+      ).catch(() => null),
+      fetchF1StandingsBySeason(currentYear, forceRefresh),
+    ]);
 
   const activeOpenF1Map = new Map<
     string,
@@ -2338,12 +2435,16 @@ export async function syncF1RosterAndStandings(
     }
   >();
 
+  const extraTeamNames: Array<{ name: string; color?: string }> = [];
+
   if (openF1Drivers !== null && openF1Drivers !== undefined) {
     const validatedOpenF1 = validateOpenF1DriversSchema(openF1Drivers);
     for (const d of validatedOpenF1.drivers) {
       const code = String(d?.name_acronym || '').toUpperCase();
       if (!code) continue;
+      const color = d.team_colour ? `#${String(d.team_colour).replace(/^#/, '')}` : '';
       if (d.team_name) {
+        extraTeamNames.push({ name: d.team_name, color });
         verifyF1ConstructorMapping({
           teamName: d.team_name,
           contextDriverCode: code,
@@ -2353,39 +2454,129 @@ export async function syncF1RosterAndStandings(
         driverNumber: Number(d.driver_number) || 0,
         fullName: d.full_name || code,
         teamName: d.team_name || '',
-        teamColor: d.team_colour ? `#${String(d.team_colour).replace(/^#/, '')}` : '',
+        teamColor: color,
         headshotUrl: upgradeOpenF1HeadshotUrl(d.headshot_url, code),
       });
     }
   }
 
-  const mergedDrivers = currentSeasonStandings.driverStandings.map((row, idx) => {
-    const liveOpen = activeOpenF1Map.get(row.driverCode);
-    if (!liveOpen) {
+  // Also absorb active constructors from Jolpica when available
+  const jolpicaConstructors: any[] =
+    jolpicaConstructorsRaw?.MRData?.ConstructorTable?.Constructors || [];
+  for (const jc of jolpicaConstructors) {
+    if (jc?.name || jc?.constructorId) {
+      extraTeamNames.push({ name: jc.name || jc.constructorId });
+    }
+  }
+
+  // Map Jolpica driver metadata (name/number/nationality) when available
+  const jolpicaDriversMap = new Map<string, { fullName: string; number: number; nationality: string }>();
+  const jolpicaDrivers: any[] = jolpicaDriversRaw?.MRData?.DriverTable?.Drivers || [];
+  for (const jd of jolpicaDrivers) {
+    const code = String(jd?.code || '').toUpperCase();
+    if (!code) continue;
+    jolpicaDriversMap.set(code, {
+      fullName: [jd.givenName, jd.familyName].filter(Boolean).join(' ').trim() || code,
+      number: Number(jd.permanentNumber) || 0,
+      nationality: jd.nationality || '',
+    });
+  }
+
+  const seenDriverCodes = new Set<string>();
+  const mergedDrivers: F1DriverStandingRow[] = currentSeasonStandings.driverStandings.map(
+    (row, idx) => {
+      const code = row.driverCode.toUpperCase();
+      seenDriverCodes.add(code);
+      const liveOpen = activeOpenF1Map.get(code);
+      const jd = jolpicaDriversMap.get(code);
+
+      if (!liveOpen) {
+        return {
+          ...row,
+          position: idx + 1,
+          rank: idx + 1,
+          driverName: row.driverName || jd?.fullName || code,
+          driverNumber: row.driverNumber || jd?.number || 0,
+          countryFlagUrl: row.flagUrl,
+        };
+      }
+
+      // Live OpenF1 team assignment overrides any stale/hardcoded constructor mapping
+      const resolvedTeam = liveOpen.teamName
+        ? resolveJolpicaConstructorMeta(liveOpen.teamName, liveOpen.teamName)
+        : null;
+
       return {
         ...row,
         position: idx + 1,
         rank: idx + 1,
+        driverName: liveOpen.fullName || jd?.fullName || row.driverName,
+        driverNumber: liveOpen.driverNumber || row.driverNumber || jd?.number || 0,
+        constructorName: resolvedTeam?.name || liveOpen.teamName || row.constructorName,
+        constructorCode: resolvedTeam?.code || row.constructorCode,
+        constructorLogo: resolvedTeam?.logo || row.constructorLogo,
+        constructorColor: liveOpen.teamColor || resolvedTeam?.color || row.constructorColor,
         countryFlagUrl: row.flagUrl,
+        headshotUrl: liveOpen.headshotUrl || row.headshotUrl,
       };
     }
+  );
 
-    return {
-      ...row,
-      position: idx + 1,
-      rank: idx + 1,
-      countryFlagUrl: row.flagUrl,
-      driverNumber: row.driverNumber || liveOpen.driverNumber,
-      headshotUrl: liveOpen.headshotUrl || row.headshotUrl,
-      constructorColor: liveOpen.teamColor || row.constructorColor,
-    };
-  });
+  // Append any active live OpenF1 drivers not yet present in standings (mid-season swaps / rookies)
+  for (const [code, liveOpen] of activeOpenF1Map.entries()) {
+    if (seenDriverCodes.has(code)) continue;
+    seenDriverCodes.add(code);
+    const resolvedTeam = resolveJolpicaConstructorMeta(
+      liveOpen.teamName,
+      liveOpen.teamName
+    );
+    const jd = jolpicaDriversMap.get(code);
+    const natFlag = jd?.nationality ? resolveF1CountryFlagUrl(jd.nationality) : '';
+    mergedDrivers.push({
+      position: mergedDrivers.length + 1,
+      rank: mergedDrivers.length + 1,
+      driverId: code.toLowerCase(),
+      driverCode: code,
+      driverName: liveOpen.fullName || jd?.fullName || code,
+      driverNumber: liveOpen.driverNumber || jd?.number || 0,
+      nationality: jd?.nationality || '',
+      flagUrl: natFlag,
+      countryFlagUrl: natFlag,
+      headshotUrl: liveOpen.headshotUrl,
+      constructorName: resolvedTeam.name || liveOpen.teamName,
+      constructorCode: resolvedTeam.code,
+      constructorLogo: resolvedTeam.logo,
+      constructorColor: liveOpen.teamColor || resolvedTeam.color,
+      points: 0,
+      wins: 0,
+      podiums: 0,
+      poles: 0,
+    });
+  }
 
+  // Build live dynamic F1 constructor list (ALL active teams — never capped at 6!)
+  const dynamicF1Teams = buildDynamicF1ConstructorTeams(
+    currentSeasonStandings.constructorStandings,
+    mergedDrivers,
+    extraTeamNames
+  );
+  if (dynamicF1Teams.length > 0) {
+    saveDynamicF1TeamsCache(dynamicF1Teams);
+  }
+
+  // Rebuild careerRegistry using live constructor assignments so driver profiles stay accurate forever
   const careerRegistry: Record<string, F1DriverCareerStats> = {};
-  for (const row of [...mergedDrivers, ...F1_RESERVE_DRIVERS_2026]) {
+  for (const row of mergedDrivers) {
     const profile = getBaselineDriverCareerProfile(row.driverCode);
     careerRegistry[row.driverCode] = {
       ...profile,
+      name: row.driverName || profile.name,
+      number: row.driverNumber || profile.number,
+      constructorName: row.constructorName || profile.constructorName,
+      constructorCode: row.constructorCode || profile.constructorCode,
+      constructorLogo: row.constructorLogo || profile.constructorLogo,
+      constructorColor: row.constructorColor || profile.constructorColor,
+      headshotUrl: row.headshotUrl || profile.headshotUrl,
       seasonPosition: row.position,
       seasonPoints: row.points,
     };
@@ -2395,6 +2586,7 @@ export async function syncF1RosterAndStandings(
     driverStandings: mergedDrivers,
     standings: mergedDrivers,
     constructorStandings: currentSeasonStandings.constructorStandings,
+    f1Teams: dynamicF1Teams,
     transfers: VERIFIED_ROSTER_TRANSFERS,
     transferEvents: VERIFIED_ROSTER_TRANSFERS,
     careerRegistry,

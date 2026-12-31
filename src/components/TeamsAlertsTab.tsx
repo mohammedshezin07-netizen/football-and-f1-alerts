@@ -36,6 +36,14 @@ import {
 } from '../utils/scheduleLogic';
 import { OfficialLogo } from './OfficialLogo';
 import { rankFuzzyItems } from '../utils/fuzzySearch';
+import {
+  AnimatedBellIcon,
+  AnimatedCalendarIcon,
+  AnimatedCheckeredFlagIcon,
+  AnimatedOrbitSyncIcon,
+  AnimatedPitchIcon,
+  AnimatedRadarIcon,
+} from './AnimatedIcons';
 
 type ExpandableSectionId =
   | 'FOOTBALL_CLUBS'
@@ -264,8 +272,9 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
               pill: `${followedFootballCount}/${footballClubs.length} Followed`,
               pillColor: 'var(--accent-primary)',
               pillBg: 'var(--accent-primary-soft)',
-              icon: Shield,
-              iconColor: '#10B981',
+              icon: (
+                <AnimatedPitchIcon className="w-[18px] h-[18px]" color="#10B981" />
+              ),
               iconBg: 'rgba(16,185,129,0.14)',
               show: true,
             },
@@ -273,12 +282,13 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
               id: 'F1_CONSTRUCTORS' as ExpandableSectionId,
               testId: 'toggle-f1-constructors-btn',
               title: 'Formula 1 Teams',
-              subtitle: 'Highlight favorite constructors & garages',
+              subtitle: 'Live grid constructors & garages',
               pill: `${followedF1Count}/${f1Constructors.length} Followed`,
               pillColor: '#E10600',
               pillBg: 'rgba(225,6,0,0.14)',
-              icon: Flag,
-              iconColor: '#E10600',
+              icon: (
+                <AnimatedCheckeredFlagIcon className="w-[18px] h-[18px]" color="#E10600" />
+              ),
               iconBg: 'rgba(225,6,0,0.14)',
               show: true,
             },
@@ -290,8 +300,13 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
               pill: `${armedAlarms.length} Active`,
               pillColor: 'var(--accent-gold)',
               pillBg: 'rgba(245,158,11,0.14)',
-              icon: Bell,
-              iconColor: '#F59E0B',
+              icon: (
+                <AnimatedBellIcon
+                  className="w-[18px] h-[18px]"
+                  color="#F59E0B"
+                  active={armedAlarms.length > 0}
+                />
+              ),
               iconBg: 'rgba(245,158,11,0.14)',
               show: true,
             },
@@ -303,8 +318,13 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
               pill: clashSettings?.enabled ? 'Active' : 'Paused',
               pillColor: clashSettings?.enabled ? '#F59E0B' : 'var(--text-muted)',
               pillBg: clashSettings?.enabled ? 'rgba(245,158,11,0.14)' : 'var(--bg-elevated)',
-              icon: AlertTriangle,
-              iconColor: '#F59E0B',
+              icon: (
+                <AnimatedRadarIcon
+                  className="w-[18px] h-[18px]"
+                  color="#F59E0B"
+                  active={Boolean(clashSettings?.enabled)}
+                />
+              ),
               iconBg: 'rgba(245,158,11,0.14)',
               show: Boolean(clashSettings && onUpdateClashSettings),
             },
@@ -316,8 +336,13 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
               pill: `${matches.length + totalSessionsCount} Events`,
               pillColor: 'var(--text-secondary)',
               pillBg: 'var(--bg-elevated)',
-              icon: Database,
-              iconColor: '#10B981',
+              icon: (
+                <AnimatedOrbitSyncIcon
+                  className="w-[18px] h-[18px]"
+                  color="#10B981"
+                  active={isRefreshing}
+                />
+              ),
               iconBg: 'rgba(16,185,129,0.14)',
               show: true,
             },
@@ -329,8 +354,9 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
               pill: '.ICS / GCal',
               pillColor: 'var(--text-secondary)',
               pillBg: 'var(--bg-elevated)',
-              icon: Calendar,
-              iconColor: '#10B981',
+              icon: (
+                <AnimatedCalendarIcon className="w-[18px] h-[18px]" color="#10B981" />
+              ),
               iconBg: 'rgba(16,185,129,0.14)',
               show: true,
             },
@@ -338,7 +364,6 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
         )
           .filter((item) => item.show)
           .map((item) => {
-            const Icon = item.icon;
             const isOpen = expandedSections[item.id];
             return (
               <button
@@ -358,7 +383,7 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
                     className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
                     style={{ backgroundColor: item.iconBg }}
                   >
-                    <Icon className="w-[18px] h-[18px]" style={{ color: item.iconColor }} />
+                    {item.icon}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div

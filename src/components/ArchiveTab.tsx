@@ -360,7 +360,8 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
     return baseFiltered;
   }, [dynamicArchiveItems, searchQuery, sportFilter, clubFilterMode, followedTeamCodes]);
 
-  const activeExpandedId = expandedId || filteredItems[0]?.id || '';
+  // Collapsed by default — expand only when the user taps a row
+  const activeExpandedId = expandedId;
 
   const isRevealed = (id: string) => !spoilerFree || !!revealedIds[id];
 
