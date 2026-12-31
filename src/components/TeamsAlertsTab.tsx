@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -7,16 +7,18 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  ChevronUp,
+  ChevronRight,
   Database,
   Download,
   ExternalLink,
   Flag,
   RefreshCw,
   RotateCcw,
+  Search,
   Shield,
   SlidersHorizontal,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   ArmedAlarm,
@@ -33,6 +35,7 @@ import {
   generateGoogleCalendarUrl,
 } from '../utils/scheduleLogic';
 import { OfficialLogo } from './OfficialLogo';
+import { rankFuzzyItems } from '../utils/fuzzySearch';
 
 type ExpandableSectionId =
   | 'FOOTBALL_CLUBS'
@@ -98,6 +101,9 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
     CALENDAR_SYNC: false,
   });
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [clubSearch, setClubSearch] = useState<string>('');
+  const [f1Search, setF1Search] = useState<string>('');
 
   const toggleSection = (id: ExpandableSectionId) => {
     setExpandedSections((prev) => ({
@@ -106,8 +112,26 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
     }));
   };
 
-  const footballClubs = allTeams.filter((t) => t.sport === 'FOOTBALL');
-  const f1Constructors = allTeams.filter((t) => t.sport === 'F1');
+  const footballClubs = useMemo(
+    () => allTeams.filter((t) => t.sport === 'FOOTBALL'),
+    [allTeams]
+  );
+  const f1Constructors = useMemo(
+    () => allTeams.filter((t) => t.sport === 'F1'),
+    [allTeams]
+  );
+
+  const filteredFootballClubs = useMemo(
+    () =>
+      rankFuzzyItems(footballClubs, clubSearch, (c) => [c.name, c.shortName, c.code]),
+    [footballClubs, clubSearch]
+  );
+
+  const filteredF1Constructors = useMemo(
+    () =>
+      rankFuzzyItems(f1Constructors, f1Search, (c) => [c.name, c.shortName, c.code]),
+    [f1Constructors, f1Search]
+  );
 
   const followedFootballCount = footballClubs.filter((c) =>
     followedTeamCodes.includes(c.code)
@@ -131,34 +155,39 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
     upcomingOnlyMatches[0] ||
     matches[0];
 
-  const gcalUrl = generateGoogleCalendarUrl({
-    title: `${nextPriorityMatch.homeTeam.name} vs ${nextPriorityMatch.awayTeam.name} (${nextPriorityMatch.competition})`,
-    description: `${nextPriorityMatch.competition} • Kickoff at ${nextPriorityMatch.istTimeLabel}`,
-    location: `${nextPriorityMatch.venue}, ${nextPriorityMatch.city}`,
-    startTimeISO: nextPriorityMatch.startTimeISO,
-    durationMinutes: nextPriorityMatch.durationMinutes,
-  });
+  const gcalUrl = nextPriorityMatch
+    ? generateGoogleCalendarUrl({
+        title: `${nextPriorityMatch.homeTeam.name} vs ${nextPriorityMatch.awayTeam.name} (${nextPriorityMatch.competition})`,
+        description: `${nextPriorityMatch.competition} • Kickoff at ${nextPriorityMatch.istTimeLabel}`,
+        location: `${nextPriorityMatch.venue}, ${nextPriorityMatch.city}`,
+        startTimeISO: nextPriorityMatch.startTimeISO,
+        durationMinutes: nextPriorityMatch.durationMinutes,
+      })
+    : '';
 
   const handleForceRefresh = () => {
+    setIsRefreshing(true);
     onForceRefreshCache();
     setSyncFeedback('Schedules & standings updated in IST');
+    window.setTimeout(() => setIsRefreshing(false), 1200);
     window.setTimeout(() => setSyncFeedback(null), 4000);
   };
 
   const anyExpanded = Object.values(expandedSections).some(Boolean);
 
   return (
-    <div className="pb-28 px-4 pt-3.5 space-y-3">
-      {/* Compact Header Bar + Quick Refresh Button */}
-      <div className="rounded-xl border border-[#1E2028] bg-[#121316] px-3.5 py-2.5 flex items-center justify-between gap-2">
+    <div className="pb-28 px-4 pt-3.5 space-y-3.5">
+      {/* Minimal Header with Integrated Spinning Sync Pill */}
+      <div className="flex items-center justify-between gap-3 px-0.5">
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <h1 className="text-xs font-semibold uppercase tracking-wider text-[#F8FAFC] truncate">
-              My Teams &amp; Alerts
-            </h1>
-          </div>
-          <p className="text-[11px] text-[#8E95A5] truncate">
-            Select a category below to customize preferences
+          <h1
+            className="font-display text-lg font-extrabold tracking-tight leading-tight"
+            style={{ color: 'var(--text-primary)' }}
+          >
+            My Teams &amp; Alerts
+          </h1>
+          <p className="text-[11px] leading-snug mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            Clubs, alarms, clash rules &amp; calendar sync
           </p>
         </div>
 
@@ -176,19 +205,29 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
                   CALENDAR_SYNC: false,
                 })
               }
-              className="min-h-[34px] px-2.5 py-1 rounded-lg border border-[#1E2028] bg-[#181A20] text-[11px] font-semibold text-[#8E95A5] hover:text-[#F8FAFC] transition-colors"
+              className="h-8 px-2.5 rounded-full text-[11px] font-semibold active:scale-[0.97] transition-all cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                color: 'var(--text-muted)',
+                border: '1px solid var(--border-subtle)',
+              }}
             >
-              Collapse All
+              Collapse
             </button>
           )}
           <button
             type="button"
             onClick={handleForceRefresh}
             data-testid="verify-sync-now-btn"
-            className="min-h-[34px] px-3 py-1.5 rounded-lg bg-[#F8FAFC] text-[#0A0A0C] text-[11px] font-bold flex items-center gap-1.5 hover:bg-zinc-200 transition-colors shrink-0"
+            className="h-8 px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 active:scale-[0.96] transition-all shrink-0 cursor-pointer"
+            style={{
+              backgroundColor: 'var(--accent-primary-soft)',
+              color: 'var(--accent-primary)',
+              border: '1px solid var(--accent-primary)',
+            }}
           >
-            <RefreshCw className="w-3.5 h-3.5 stroke-[2]" />
-            <span>Refresh</span>
+            <RefreshCw className={`w-3.5 h-3.5 stroke-[2.2] ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>{isRefreshing ? 'Syncing' : 'Sync'}</span>
           </button>
         </div>
       </div>
@@ -197,310 +236,369 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
         <div
           role="status"
           data-testid="verify-sync-toast"
-          className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-xs text-emerald-300 font-semibold flex items-center justify-center gap-1.5"
+          className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs text-emerald-400 font-semibold flex items-center justify-center gap-1.5"
         >
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{syncFeedback}</span>
         </div>
       )}
 
-      {/* COMPACT INDIVIDUAL OPTION BUTTONS GRID (2x3) */}
+      {/* SLEEK FULL-WIDTH GROUPED SETTINGS LIST (Zero Truncation) */}
       <div
-        className="grid grid-cols-2 gap-2"
+        className="rounded-2xl overflow-hidden divide-y"
         role="group"
         aria-label="My Teams and Alerts Options"
+        style={{
+          backgroundColor: 'var(--bg-card)',
+          border: '1px solid var(--border-subtle)',
+          boxShadow: 'var(--card-shadow)',
+        }}
       >
-        {/* Button 1: Football Clubs */}
-        <button
-          type="button"
-          onClick={() => toggleSection('FOOTBALL_CLUBS')}
-          aria-expanded={expandedSections.FOOTBALL_CLUBS}
-          data-testid="toggle-football-clubs-btn"
-          className={`min-h-[54px] px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-            expandedSections.FOOTBALL_CLUBS
-              ? 'bg-emerald-500/15 border-emerald-400 text-[#F8FAFC]'
-              : 'bg-[#121316] border-[#1E2028] text-[#F8FAFC] hover:bg-[#181A20]'
-          }`}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
-              <Shield className="w-4 h-4 text-emerald-400" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-[#F8FAFC] truncate">
-                Football Clubs
-              </div>
-              <div className="text-[10px] text-emerald-400 font-semibold tabular-nums">
-                {followedFootballCount}/{footballClubs.length} Followed
-              </div>
-            </div>
-          </div>
-          {expandedSections.FOOTBALL_CLUBS ? (
-            <ChevronUp className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <ChevronDown className="w-4 h-4 text-[#8E95A5] shrink-0" />
-          )}
-        </button>
-
-        {/* Button 2: F1 Constructors */}
-        <button
-          type="button"
-          onClick={() => toggleSection('F1_CONSTRUCTORS')}
-          aria-expanded={expandedSections.F1_CONSTRUCTORS}
-          data-testid="toggle-f1-constructors-btn"
-          className={`min-h-[54px] px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-            expandedSections.F1_CONSTRUCTORS
-              ? 'bg-[#E10600]/15 border-[#E10600] text-[#F8FAFC]'
-              : 'bg-[#121316] border-[#1E2028] text-[#F8FAFC] hover:bg-[#181A20]'
-          }`}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#E10600]/15 border border-[#E10600]/30 flex items-center justify-center shrink-0">
-              <Flag className="w-4 h-4 text-[#E10600]" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-[#F8FAFC] truncate">
-                F1 Teams
-              </div>
-              <div className="text-[10px] text-[#8E95A5] font-semibold tabular-nums">
-                {followedF1Count}/{f1Constructors.length} Followed
-              </div>
-            </div>
-          </div>
-          {expandedSections.F1_CONSTRUCTORS ? (
-            <ChevronUp className="w-4 h-4 text-[#E10600] shrink-0" />
-          ) : (
-            <ChevronDown className="w-4 h-4 text-[#8E95A5] shrink-0" />
-          )}
-        </button>
-
-        {/* Button 3: Event Reminders */}
-        <button
-          type="button"
-          onClick={() => toggleSection('EVENT_REMINDERS')}
-          aria-expanded={expandedSections.EVENT_REMINDERS}
-          data-testid="toggle-event-reminders-btn"
-          className={`min-h-[54px] px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-            expandedSections.EVENT_REMINDERS
-              ? 'bg-amber-400/15 border-amber-400 text-[#F8FAFC]'
-              : 'bg-[#121316] border-[#1E2028] text-[#F8FAFC] hover:bg-[#181A20]'
-          }`}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-amber-400/15 border border-amber-400/30 flex items-center justify-center shrink-0">
-              <Bell className="w-4 h-4 text-amber-400" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-[#F8FAFC] truncate">
-                Reminders
-              </div>
-              <div className="text-[10px] text-amber-400 font-semibold tabular-nums">
-                {armedAlarms.length} Active Alarm{armedAlarms.length === 1 ? '' : 's'}
-              </div>
-            </div>
-          </div>
-          {expandedSections.EVENT_REMINDERS ? (
-            <ChevronUp className="w-4 h-4 text-amber-400 shrink-0" />
-          ) : (
-            <ChevronDown className="w-4 h-4 text-[#8E95A5] shrink-0" />
-          )}
-        </button>
-
-        {/* Button 4: Clash Detector */}
-        {clashSettings && onUpdateClashSettings && (
-          <button
-            type="button"
-            onClick={() => toggleSection('CLASH_DETECTOR')}
-            aria-expanded={expandedSections.CLASH_DETECTOR}
-            data-testid="toggle-clash-detector-btn"
-            className={`min-h-[54px] px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-              expandedSections.CLASH_DETECTOR
-                ? 'bg-amber-500/15 border-amber-400 text-[#F8FAFC]'
-                : 'bg-[#121316] border-[#1E2028] text-[#F8FAFC] hover:bg-[#181A20]'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-4 h-4 text-amber-400" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-[#F8FAFC] truncate">
-                  Clash Detector
+        {(
+          [
+            {
+              id: 'FOOTBALL_CLUBS' as ExpandableSectionId,
+              testId: 'toggle-football-clubs-btn',
+              title: 'Football Clubs',
+              subtitle: 'Manage followed clubs across leagues',
+              pill: `${followedFootballCount}/${footballClubs.length} Followed`,
+              pillColor: 'var(--accent-primary)',
+              pillBg: 'var(--accent-primary-soft)',
+              icon: Shield,
+              iconColor: '#10B981',
+              iconBg: 'rgba(16,185,129,0.14)',
+              show: true,
+            },
+            {
+              id: 'F1_CONSTRUCTORS' as ExpandableSectionId,
+              testId: 'toggle-f1-constructors-btn',
+              title: 'Formula 1 Teams',
+              subtitle: 'Highlight favorite constructors & garages',
+              pill: `${followedF1Count}/${f1Constructors.length} Followed`,
+              pillColor: '#E10600',
+              pillBg: 'rgba(225,6,0,0.14)',
+              icon: Flag,
+              iconColor: '#E10600',
+              iconBg: 'rgba(225,6,0,0.14)',
+              show: true,
+            },
+            {
+              id: 'EVENT_REMINDERS' as ExpandableSectionId,
+              testId: 'toggle-event-reminders-btn',
+              title: 'Event Reminders',
+              subtitle: 'Native alarms & kickoff alert tones',
+              pill: `${armedAlarms.length} Active`,
+              pillColor: 'var(--accent-gold)',
+              pillBg: 'rgba(245,158,11,0.14)',
+              icon: Bell,
+              iconColor: '#F59E0B',
+              iconBg: 'rgba(245,158,11,0.14)',
+              show: true,
+            },
+            {
+              id: 'CLASH_DETECTOR' as ExpandableSectionId,
+              testId: 'toggle-clash-detector-btn',
+              title: 'Clash Detector',
+              subtitle: 'Overlap alerts for Match × Match & F1',
+              pill: clashSettings?.enabled ? 'Active' : 'Paused',
+              pillColor: clashSettings?.enabled ? '#F59E0B' : 'var(--text-muted)',
+              pillBg: clashSettings?.enabled ? 'rgba(245,158,11,0.14)' : 'var(--bg-elevated)',
+              icon: AlertTriangle,
+              iconColor: '#F59E0B',
+              iconBg: 'rgba(245,158,11,0.14)',
+              show: Boolean(clashSettings && onUpdateClashSettings),
+            },
+            {
+              id: 'DATA_SYNC' as ExpandableSectionId,
+              testId: 'toggle-data-sync-btn',
+              title: 'Schedule & Standings Sync',
+              subtitle: `Last synced ${lastSyncedAtIST}`,
+              pill: `${matches.length + totalSessionsCount} Events`,
+              pillColor: 'var(--text-secondary)',
+              pillBg: 'var(--bg-elevated)',
+              icon: Database,
+              iconColor: '#10B981',
+              iconBg: 'rgba(16,185,129,0.14)',
+              show: true,
+            },
+            {
+              id: 'CALENDAR_SYNC' as ExpandableSectionId,
+              testId: 'toggle-calendar-sync-btn',
+              title: 'Calendar Sync',
+              subtitle: 'Export .ICS bundle or Google Calendar',
+              pill: '.ICS / GCal',
+              pillColor: 'var(--text-secondary)',
+              pillBg: 'var(--bg-elevated)',
+              icon: Calendar,
+              iconColor: '#10B981',
+              iconBg: 'rgba(16,185,129,0.14)',
+              show: true,
+            },
+          ] as const
+        )
+          .filter((item) => item.show)
+          .map((item) => {
+            const Icon = item.icon;
+            const isOpen = expandedSections[item.id];
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => toggleSection(item.id)}
+                aria-expanded={isOpen}
+                data-testid={item.testId}
+                className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left active:scale-[0.99] transition-all cursor-pointer"
+                style={{
+                  backgroundColor: isOpen ? 'var(--bg-elevated)' : 'transparent',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div
+                    className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: item.iconBg }}
+                  >
+                    <Icon className="w-[18px] h-[18px]" style={{ color: item.iconColor }} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className="text-[13px] font-bold leading-tight"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      {item.title}
+                    </div>
+                    <div
+                      className="text-[11px] leading-snug mt-0.5"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {item.subtitle}
+                    </div>
+                  </div>
                 </div>
-                <div className="text-[10px] text-[#8E95A5] font-semibold truncate">
-                  {clashSettings.enabled ? 'Active' : 'Paused'}
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    className="px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums whitespace-nowrap"
+                    style={{
+                      backgroundColor: item.pillBg,
+                      color: item.pillColor,
+                    }}
+                  >
+                    {item.pill}
+                  </span>
+                  {isOpen ? (
+                    <ChevronDown className="w-4 h-4 shrink-0" style={{ color: 'var(--text-primary)' }} />
+                  ) : (
+                    <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+                  )}
                 </div>
-              </div>
-            </div>
-            {expandedSections.CLASH_DETECTOR ? (
-              <ChevronUp className="w-4 h-4 text-amber-400 shrink-0" />
-            ) : (
-              <ChevronDown className="w-4 h-4 text-[#8E95A5] shrink-0" />
-            )}
-          </button>
-        )}
-
-        {/* Button 5: Live Data Sync */}
-        <button
-          type="button"
-          onClick={() => toggleSection('DATA_SYNC')}
-          aria-expanded={expandedSections.DATA_SYNC}
-          data-testid="toggle-data-sync-btn"
-          className={`min-h-[54px] px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-            expandedSections.DATA_SYNC
-              ? 'bg-emerald-500/15 border-emerald-400 text-[#F8FAFC]'
-              : 'bg-[#121316] border-[#1E2028] text-[#F8FAFC] hover:bg-[#181A20]'
-          }`}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
-              <Database className="w-4 h-4 text-emerald-400" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-[#F8FAFC] truncate">
-                Schedule Sync
-              </div>
-              <div className="text-[10px] text-[#8E95A5] font-semibold tabular-nums truncate">
-                {matches.length + totalSessionsCount} Events
-              </div>
-            </div>
-          </div>
-          {expandedSections.DATA_SYNC ? (
-            <ChevronUp className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <ChevronDown className="w-4 h-4 text-[#8E95A5] shrink-0" />
-          )}
-        </button>
-
-        {/* Button 6: Calendar Export */}
-        <button
-          type="button"
-          onClick={() => toggleSection('CALENDAR_SYNC')}
-          aria-expanded={expandedSections.CALENDAR_SYNC}
-          data-testid="toggle-calendar-sync-btn"
-          className={`min-h-[54px] px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-            expandedSections.CALENDAR_SYNC
-              ? 'bg-emerald-500/15 border-emerald-400 text-[#F8FAFC]'
-              : 'bg-[#121316] border-[#1E2028] text-[#F8FAFC] hover:bg-[#181A20]'
-          }`}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
-              <Calendar className="w-4 h-4 text-emerald-400" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-[#F8FAFC] truncate">
-                Calendar Sync
-              </div>
-              <div className="text-[10px] text-[#8E95A5] font-semibold truncate">
-                .ICS &amp; Google Cal
-              </div>
-            </div>
-          </div>
-          {expandedSections.CALENDAR_SYNC ? (
-            <ChevronUp className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <ChevronDown className="w-4 h-4 text-[#8E95A5] shrink-0" />
-          )}
-        </button>
+              </button>
+            );
+          })}
       </div>
 
       {/* EXPANDED PANEL 1: FOLLOWED FOOTBALL CLUBS */}
       {expandedSections.FOOTBALL_CLUBS && (
         <section
-          className="rounded-xl border border-[#1E2028] bg-[#121316] p-4 space-y-3"
+          className="rounded-2xl p-4 space-y-3"
+          style={{
+            backgroundColor: 'var(--bg-card)',
+            border: '1px solid var(--border-subtle)',
+          }}
           aria-label="Followed Football Clubs"
         >
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#8E95A5]">
-              Followed Football Clubs ({followedFootballCount}/
-              {footballClubs.length})
+          <div className="flex items-center justify-between gap-2">
+            <h2
+              className="text-xs font-bold uppercase tracking-wider"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              Followed Football Clubs ({followedFootballCount}/{footballClubs.length})
             </h2>
-            <span className="text-[11px] text-[#8E95A5]">Tap to toggle</span>
+            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              Tap to toggle
+            </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
-            {footballClubs.map((club) => {
-              const followed = followedTeamCodes.includes(club.code);
-              return (
-                <button
-                  key={club.id}
-                  type="button"
-                  onClick={() => onToggleFollowTeam(club.code)}
-                  aria-pressed={followed}
-                  className={`min-h-[44px] p-2.5 rounded-xl border text-left flex items-center justify-between gap-1.5 transition-colors ${
-                    followed
-                      ? 'bg-emerald-500/15 border-emerald-400 text-[#F8FAFC]'
-                      : 'bg-[#181A20] border-[#1E2028] text-[#8E95A5]'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <OfficialLogo
-                      src={club.logoUrl}
-                      alt={club.name}
-                      size="xs"
-                      fallbackCode={club.code}
-                    />
-                    <span className="text-xs font-bold truncate">
-                      {club.code}
-                    </span>
-                  </div>
-                  {followed && (
-                    <Check className="w-3.5 h-3.5 stroke-[2] text-emerald-400 shrink-0" />
-                  )}
-                </button>
-              );
-            })}
+          <div className="relative flex items-center">
+            <Search
+              className="w-3.5 h-3.5 absolute left-3 pointer-events-none"
+              style={{ color: 'var(--text-muted)' }}
+            />
+            <input
+              type="text"
+              value={clubSearch}
+              onChange={(e) => setClubSearch(e.target.value)}
+              placeholder="Search clubs (e.g., man cty, barca, kerala blster)..."
+              aria-label="Search football clubs"
+              className="w-full h-9 pl-8 pr-9 rounded-xl text-xs focus:outline-none transition-colors"
+              style={{
+                backgroundColor: 'var(--bg-primary)',
+                border: '1px solid var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            />
+            {clubSearch && (
+              <button
+                type="button"
+                onClick={() => setClubSearch('')}
+                aria-label="Clear club search"
+                className="absolute right-2.5 cursor-pointer"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
+
+          {filteredFootballClubs.length === 0 ? (
+            <div className="py-4 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+              No clubs match “{clubSearch}”.
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 gap-2">
+              {filteredFootballClubs.map((club) => {
+                const followed = followedTeamCodes.includes(club.code);
+                return (
+                  <button
+                    key={club.id}
+                    type="button"
+                    onClick={() => onToggleFollowTeam(club.code)}
+                    aria-pressed={followed}
+                    className="min-h-[44px] p-2.5 rounded-xl border text-left flex items-center justify-between gap-1.5 active:scale-[0.97] transition-all cursor-pointer"
+                    style={{
+                      backgroundColor: followed
+                        ? 'var(--accent-primary-soft)'
+                        : 'var(--bg-elevated)',
+                      borderColor: followed
+                        ? 'var(--accent-primary)'
+                        : 'var(--border-subtle)',
+                      color: followed
+                        ? 'var(--text-primary)'
+                        : 'var(--text-muted)',
+                    }}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <OfficialLogo
+                        src={club.logoUrl}
+                        alt={club.name}
+                        size="xs"
+                        fallbackCode={club.code}
+                      />
+                      <span className="text-xs font-bold truncate">
+                        {club.code}
+                      </span>
+                    </div>
+                    {followed && (
+                      <Check
+                        className="w-3.5 h-3.5 stroke-[2.2] shrink-0"
+                        style={{ color: 'var(--accent-primary)' }}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 
       {/* EXPANDED PANEL 2: FORMULA 1 CONSTRUCTORS */}
       {expandedSections.F1_CONSTRUCTORS && (
         <section
-          className="rounded-xl border border-[#1E2028] bg-[#121316] p-4 space-y-3"
+          className="rounded-2xl p-4 space-y-3"
+          style={{
+            backgroundColor: 'var(--bg-card)',
+            border: '1px solid var(--border-subtle)',
+          }}
           aria-label="Followed Formula 1 Constructors"
         >
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#8E95A5]">
-              Formula 1 Constructors ({followedF1Count}/{f1Constructors.length})
+          <div className="flex items-center justify-between gap-2">
+            <h2
+              className="text-xs font-bold uppercase tracking-wider"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              Formula 1 Teams ({followedF1Count}/{f1Constructors.length})
             </h2>
-            <span className="text-[11px] text-[#8E95A5]">Tap to toggle</span>
+            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              Tap to toggle
+            </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            {f1Constructors.map((team) => {
-              const followed = followedTeamCodes.includes(team.code);
-              return (
-                <button
-                  key={team.id}
-                  type="button"
-                  onClick={() => onToggleFollowTeam(team.code)}
-                  aria-pressed={followed}
-                  className={`min-h-[44px] p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
-                    followed
-                      ? 'bg-[#E10600]/15 border-[#E10600] text-[#F8FAFC]'
-                      : 'bg-[#181A20] border-[#1E2028] text-[#8E95A5]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <OfficialLogo
-                      src={team.logoUrl}
-                      alt={team.name}
-                      size="xs"
-                      fallbackCode={team.code}
-                    />
-                    <span className="text-xs font-bold truncate">
-                      {team.shortName}
-                    </span>
-                  </div>
-                  {followed && (
-                    <Check className="w-3.5 h-3.5 stroke-[2] text-[#E10600] shrink-0" />
-                  )}
-                </button>
-              );
-            })}
+          <div className="relative flex items-center">
+            <Search
+              className="w-3.5 h-3.5 absolute left-3 pointer-events-none"
+              style={{ color: 'var(--text-muted)' }}
+            />
+            <input
+              type="text"
+              value={f1Search}
+              onChange={(e) => setF1Search(e.target.value)}
+              placeholder="Search F1 teams (e.g., ferari, rbr, merc)..."
+              aria-label="Search Formula 1 constructors"
+              className="w-full h-9 pl-8 pr-9 rounded-xl text-xs focus:outline-none transition-colors"
+              style={{
+                backgroundColor: 'var(--bg-primary)',
+                border: '1px solid var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            />
+            {f1Search && (
+              <button
+                type="button"
+                onClick={() => setF1Search('')}
+                aria-label="Clear F1 search"
+                className="absolute right-2.5 cursor-pointer"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
+
+          {filteredF1Constructors.length === 0 ? (
+            <div className="py-4 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+              No F1 teams match “{f1Search}”.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              {filteredF1Constructors.map((team) => {
+                const followed = followedTeamCodes.includes(team.code);
+                return (
+                  <button
+                    key={team.id}
+                    type="button"
+                    onClick={() => onToggleFollowTeam(team.code)}
+                    aria-pressed={followed}
+                    className="min-h-[44px] p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 active:scale-[0.97] transition-all cursor-pointer"
+                    style={{
+                      backgroundColor: followed
+                        ? 'rgba(225,6,0,0.14)'
+                        : 'var(--bg-elevated)',
+                      borderColor: followed ? '#E10600' : 'var(--border-subtle)',
+                      color: followed
+                        ? 'var(--text-primary)'
+                        : 'var(--text-muted)',
+                    }}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <OfficialLogo
+                        src={team.logoUrl}
+                        alt={team.name}
+                        size="xs"
+                        fallbackCode={team.code}
+                      />
+                      <span className="text-xs font-bold truncate">
+                        {team.shortName}
+                      </span>
+                    </div>
+                    {followed && (
+                      <Check className="w-3.5 h-3.5 stroke-[2.2] text-[#E10600] shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 
@@ -917,15 +1015,26 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
               <span>Download .ICS</span>
             </button>
 
-            <a
-              href={gcalUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="min-h-[44px] px-3 py-2 rounded-xl border border-[#1E2028] bg-[#181A20] text-[#F8FAFC] text-xs font-semibold flex items-center justify-center gap-1.5 hover:border-white/25 transition-colors whitespace-nowrap"
-            >
-              <ExternalLink className="w-3.5 h-3.5 stroke-[1.5]" />
-              <span>Google Calendar</span>
-            </a>
+            {gcalUrl ? (
+              <a
+                href={gcalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] px-3 py-2 rounded-xl border border-[#1E2028] bg-[#181A20] text-[#F8FAFC] text-xs font-semibold flex items-center justify-center gap-1.5 hover:border-white/25 transition-colors whitespace-nowrap active:scale-[0.98]"
+              >
+                <ExternalLink className="w-3.5 h-3.5 stroke-[1.5]" />
+                <span>Google Calendar</span>
+              </a>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="min-h-[44px] px-3 py-2 rounded-xl border border-[#1E2028] bg-[#181A20] text-[#8E95A5] text-xs font-semibold flex items-center justify-center gap-1.5 opacity-60 cursor-not-allowed whitespace-nowrap"
+              >
+                <ExternalLink className="w-3.5 h-3.5 stroke-[1.5]" />
+                <span>Sync Fixtures First</span>
+              </button>
+            )}
           </div>
         </section>
       )}

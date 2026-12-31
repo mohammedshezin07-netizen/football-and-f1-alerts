@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CircuitSvgId, TyreCompound } from '../types/sports';
 import { F1_DRIVER_HEADSHOTS } from '../services/f1AutoSync';
 
@@ -70,14 +70,50 @@ export const CircuitSvg: React.FC<CircuitSvgProps> = ({
   className = 'w-12 h-9',
   strokeColorClass = 'text-white',
 }) => {
-  const dPath = CIRCUIT_PATHS[circuitId] || CIRCUIT_PATHS.interlagos;
+  const normalizedId = circuitId === 'catalunya' ? 'barcelona' : circuitId;
+  const dPath = CIRCUIT_PATHS[normalizedId];
+
+  if (!dPath) {
+    // Neutral checkered motorsport track placeholder when circuit layout is genuinely unmapped
+    return (
+      <svg
+        viewBox="0 0 80 50"
+        fill="none"
+        className={className}
+        aria-label={`${circuitId} circuit layout placeholder`}
+      >
+        <rect
+          x="10"
+          y="10"
+          width="60"
+          height="30"
+          rx="14"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeDasharray="4 4"
+          className={`${strokeColorClass} opacity-45`}
+        />
+        <line
+          x1="34"
+          y1="25"
+          x2="46"
+          y2="25"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          className={`${strokeColorClass} opacity-60`}
+        />
+        <circle cx="40" cy="10" r="2.6" className="fill-[#E10600]" />
+      </svg>
+    );
+  }
 
   return (
     <svg
       viewBox="0 0 80 50"
       fill="none"
       className={className}
-      aria-label={`${circuitId} circuit layout`}
+      aria-label={`${circuitId} Circuit Track Map`}
     >
       <path
         d={dPath}
@@ -87,15 +123,15 @@ export const CircuitSvg: React.FC<CircuitSvgProps> = ({
         strokeLinejoin="round"
         className={strokeColorClass}
       />
-      <circle cx="16" cy="35" r="2.6" className="fill-[#E10600]" />
+      <circle cx="16" cy="35" r="2.8" className="fill-[#E10600]" />
     </svg>
   );
 };
 
 /**
- * Official F1 App White Circuit Layout Map (`w-24 h-16`).
- * Renders the official F1 media track carbon icon filtered to crisp white,
- * and falls back seamlessly to the custom white SVG track path when offline.
+ * Official F1 App Circuit Layout Map (`w-24 h-16`).
+ * Renders the official F1 media track carbon icon (when available) or custom SVG path,
+ * and falls back cleanly to a neutral placeholder if unmapped.
  */
 export const WhiteTrackMap: React.FC<{
   circuitId: CircuitSvgId | string;
@@ -111,6 +147,11 @@ export const WhiteTrackMap: React.FC<{
   className = 'w-24 h-16',
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [circuitId, trackMapUrl, hostName]);
+
   const normalizedHostForF1Media = hostName
     ? hostName
         .split(' - ')[0]
@@ -120,9 +161,14 @@ export const WhiteTrackMap: React.FC<{
         .replace('Sakhir', 'Bahrain')
         .trim()
     : '';
+  const isCustomCircuitOnly =
+    /madrid|madring|istanbul|portim/i.test(hostName || '') ||
+    circuitId === 'madrid' ||
+    circuitId === 'istanbul' ||
+    circuitId === 'portimao' ||
+    circuitId === 'unknown';
   const hasOfficialCarbonPng =
-    Boolean(normalizedHostForF1Media) &&
-    !hostName?.includes('Madrid');
+    Boolean(normalizedHostForF1Media) && !isCustomCircuitOnly;
   const resolvedTrackUrl =
     trackMapUrl ||
     (hasOfficialCarbonPng
@@ -132,21 +178,23 @@ export const WhiteTrackMap: React.FC<{
       : undefined);
 
   return (
-    <div className={`relative flex items-center justify-center shrink-0 ${className}`}>
+    <div
+      className={`relative flex items-center justify-center shrink-0 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-1.5 ${className}`}
+    >
       {resolvedTrackUrl && !imgFailed ? (
         <img
           src={resolvedTrackUrl}
-          alt={alt}
+          alt={`${alt} Circuit Track Map`}
           referrerPolicy="no-referrer"
           loading="lazy"
           onError={() => setImgFailed(true)}
-          className="w-full h-full object-contain brightness-0 invert opacity-95 select-none"
+          className="w-full h-full object-contain f1-track-map-img opacity-95 select-none"
         />
       ) : (
         <CircuitSvg
           circuitId={circuitId}
           className="w-full h-full"
-          strokeColorClass="text-white"
+          strokeColorClass="text-[var(--text-primary)]"
         />
       )}
     </div>
@@ -200,7 +248,7 @@ export const F1DriverAvatar: React.FC<{
 
   return (
     <div
-      className={`relative rounded-full overflow-hidden bg-[#1F1F2B] border border-white/10 flex items-end justify-center shrink-0 ${sizeMap[size]} ${className}`}
+      className={`relative rounded-full overflow-hidden bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-end justify-center shrink-0 ${sizeMap[size]} ${className}`}
       style={{ borderBottomColor: teamColor, borderBottomWidth: '2px' }}
     >
       {resolvedSrc && !imgFailed ? (
@@ -218,7 +266,7 @@ export const F1DriverAvatar: React.FC<{
           className="w-full h-full object-cover object-top select-none"
         />
       ) : (
-        <div className="w-full h-full flex items-center justify-center font-display font-bold text-white tracking-tight">
+        <div className="w-full h-full flex items-center justify-center font-display font-bold text-[var(--text-primary)] tracking-tight">
           {driverNumber ? `#${driverNumber}` : resolvedCode}
         </div>
       )}
@@ -246,7 +294,7 @@ export const TyreCompoundBadge: React.FC<TyreBadgeProps> = ({
   return (
     <div className="inline-flex items-center gap-1 tabular-nums">
       <span
-        className={`w-5 h-5 rounded-full border-2 flex items-center justify-center text-[10px] font-bold bg-[#15151E] ${ringColors[compound]}`}
+        className={`w-5 h-5 rounded-full border-2 flex items-center justify-center text-[10px] font-bold bg-[var(--bg-elevated)] ${ringColors[compound]}`}
         title={`Tyre Compound ${compound}`}
       >
         {compound}

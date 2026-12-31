@@ -47,6 +47,7 @@ import {
   enrichF1WeekendWithStartingGrids,
   fetchF1SeasonCalendar,
 } from '../services/f1AutoSync';
+import { matchesFuzzy, rankFuzzyItems } from '../utils/fuzzySearch';
 import { OfficialLogo } from './OfficialLogo';
 import { TyreCompoundBadge, WhiteTrackMap } from './CircuitSvg';
 import { F1_LOGOS } from '../data/logos';
@@ -380,25 +381,25 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
 
   const filteredWeekends = useMemo(() => {
     if (sportFilter === 'FOOTBALL') return [];
-    const normalizedQuery = teamSearchQuery.trim().toLowerCase();
+    const normalizedQuery = teamSearchQuery.trim();
     if (normalizedQuery.length > 0) {
       const f1Teams = allTeams.filter((t) => t.sport === 'F1');
-      const matchesAnyF1Constructor = f1Teams.some(
-        (t) =>
-          t.name.toLowerCase().includes(normalizedQuery) ||
-          t.shortName.toLowerCase().includes(normalizedQuery) ||
-          t.code.toLowerCase() === normalizedQuery
+      const matchesAnyF1Constructor = f1Teams.some((t) =>
+        matchesFuzzy(normalizedQuery, [t.name, t.shortName, t.code])
       );
       if (matchesAnyF1Constructor) {
         return activeF1SeasonCalendar;
       }
-      return activeF1SeasonCalendar.filter(
-        (w) =>
-          w.grandPrixName.toLowerCase().includes(normalizedQuery) ||
-          w.circuitName.toLowerCase().includes(normalizedQuery) ||
-          (w.hostName || '').toLowerCase().includes(normalizedQuery) ||
-          w.city.toLowerCase().includes(normalizedQuery)
-      );
+      return rankFuzzyItems(activeF1SeasonCalendar, normalizedQuery, (w) => [
+        w.grandPrixName,
+        w.officialTitle,
+        w.circuitName,
+        w.hostName,
+        w.countryName,
+        w.city,
+        `round ${w.round}`,
+        `r${w.round}`,
+      ]);
     }
     if (selectedF1Season !== currentSeasonYear) {
       return activeF1SeasonCalendar;
@@ -605,29 +606,29 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
           })}
         </div>
 
-        {/* Universal Team Fixture Search Bar */}
+        {/* Universal Fuzzy Search Bar */}
         <div className="relative flex items-center">
-          <Search className="w-3.5 h-3.5 text-[#8E95A5] absolute left-3 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 pointer-events-none" />
           <input
             type="text"
             value={teamSearchQuery}
             onChange={(e) => setTeamSearchQuery(e.target.value)}
-            placeholder="Search team fixtures (e.g., Man City, Manchester City, City, Blasters, East Bengal...)"
-            aria-label="Search fixtures by team name"
+            placeholder="Fuzzy search clubs, GPs, or cities (e.g., man cty, barca, singapor)..."
+            aria-label="Search fixtures by team or Grand Prix"
             data-testid="schedule-team-search-input"
-            className="w-full h-9 pl-8 pr-20 rounded-xl bg-[#0A0A0C] border border-[#1E2028] focus:border-emerald-400/60 focus:outline-none text-xs text-[#F8FAFC] placeholder:text-[#8E95A5]/75 transition-colors"
+            className="w-full h-9 pl-8 pr-20 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/75 transition-colors"
           />
           {teamSearchQuery.trim().length > 0 && (
             <div className="absolute right-2 flex items-center gap-1">
-              <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-400 tabular-nums">
-                {filteredMatches.length}
+              <span className="px-1.5 py-0.5 rounded-md bg-[var(--accent-primary)]/15 border border-[var(--accent-primary)]/30 text-[10px] font-bold text-[var(--accent-primary)] tabular-nums">
+                {filteredMatches.length + filteredWeekends.length}
               </span>
               <button
                 type="button"
                 onClick={() => setTeamSearchQuery('')}
                 aria-label="Clear team search"
                 data-testid="clear-team-search-btn"
-                className="w-6 h-6 rounded-lg bg-[#181A20] border border-[#1E2028] flex items-center justify-center text-[#8E95A5] hover:text-[#F8FAFC]"
+                className="w-6 h-6 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] active:scale-[0.95] transition-all"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -1855,7 +1856,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                         openF1WeekendModal(wknd);
                       }
                     }}
-                    className={`rounded-xl p-4 border transition-colors cursor-pointer space-y-3 ${
+                    className={`rounded-2xl p-4 border transition-all active:scale-[0.99] cursor-pointer space-y-3 ${
                       isWeekendLive
                         ? 'bg-gradient-to-br from-[#181A20] via-[#121316] to-[#2D0B0E] border-[#E10600]/80 shadow-lg'
                         : isHeroCard
@@ -1863,97 +1864,99 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                         : 'bg-[#121316] border-[#1E2028] hover:border-[#8E95A5]/40'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-3">
-                      {/* Left Side: ROUND #, Flag + Bold Host Name, Official FIA Title, Crisp Date Badge */}
-                      <div className="min-w-0 flex-1 overflow-hidden">
+                    <div className="flex items-start justify-between gap-3">
+                      {/* Left Side: Subtle ROUND pill, Flag + Clean Host Title, Official Title, Refined Date Chip */}
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center flex-wrap gap-1.5">
-                          <span className="text-[10px] uppercase tracking-wider text-[#8E95A5] font-semibold truncate">
-                            {roundLabel} • {wknd.grandPrixName}
+                          <span className="px-2 py-0.5 rounded-full bg-[#181A20] border border-[#1E2028] text-[10px] uppercase tracking-wider text-[#8E95A5] font-bold whitespace-nowrap shrink-0">
+                            {roundLabel}
                           </span>
                           {wknd.isSprintWeekend && (
                             <span
                               data-testid={`sprint-weekend-badge-${wknd.id}`}
-                              className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[9px] font-extrabold uppercase tracking-wider whitespace-nowrap shrink-0"
+                              className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[9px] font-extrabold uppercase tracking-wider whitespace-nowrap shrink-0"
                             >
-                              SPRINT • 2 QUALI
+                              SPRINT
                             </span>
                           )}
                           {isWeekendLive && (
                             <span
                               data-testid="f1-live-weekend-badge"
-                              className="px-2 py-0.5 rounded-md bg-[#E10600] text-[#F8FAFC] text-[10px] font-extrabold uppercase tracking-wider animate-pulse whitespace-nowrap shrink-0"
+                              className="px-2 py-0.5 rounded-full bg-[#E10600] text-[#F8FAFC] text-[10px] font-extrabold uppercase tracking-wider animate-pulse whitespace-nowrap shrink-0"
                             >
-                              LIVE • RACE WEEKEND
+                              LIVE
                             </span>
                           )}
                           {!isWeekendLive && isHeroCard && (
-                            <span className="px-2 py-0.5 rounded-md bg-[#F8FAFC] text-[#0A0A0C] text-[10px] font-extrabold uppercase tracking-wider whitespace-nowrap shrink-0">
+                            <span className="px-2 py-0.5 rounded-full bg-[#E10600]/20 border border-[#E10600]/45 text-[#F8FAFC] text-[10px] font-extrabold uppercase tracking-wider whitespace-nowrap shrink-0">
                               {timeWindow === 'NEXT_WEEK'
-                                ? `NEXT RACE (R${wknd.round})`
-                                : 'NEXT'}
+                                ? `NEXT · R${wknd.round}`
+                                : 'NEXT UP'}
                             </span>
                           )}
                           {isWeekendCompleted && (
                             <span className="text-[10px] font-bold uppercase text-emerald-400 whitespace-nowrap shrink-0">
-                              • COMPLETED
+                              DONE
                             </span>
                           )}
                         </div>
 
-                        <div className="flex items-center gap-2 mt-1 overflow-hidden">
+                        <div className="flex items-center gap-2 mt-2">
                           <OfficialLogo
                             src={wknd.countryFlagUrl}
                             alt={hostLabel}
                             shape="Flag"
-                            size="xs"
+                            size="sm"
                           />
-                          <h3 className="font-display text-lg font-bold tracking-tight text-[#F8FAFC] truncate min-w-0">
+                          <h3 className="font-display text-lg font-extrabold tracking-tight text-[#F8FAFC] leading-tight">
                             {hostLabel}
                           </h3>
                         </div>
 
-                        <p className="text-[11px] uppercase tracking-wide text-[#8E95A5] mt-0.5 truncate">
-                          {wknd.officialTitle}
+                        <p className="text-[11px] uppercase tracking-wide text-[#8E95A5] mt-1 leading-snug">
+                          {wknd.officialTitle && wknd.officialTitle.toLowerCase() !== hostLabel.toLowerCase()
+                            ? wknd.officialTitle
+                            : wknd.circuitName}
                         </p>
 
-                        {/* Crisp Date Badge at bottom-left */}
-                        <div className="bg-[#F8FAFC] text-[#0A0A0C] text-xs font-bold px-2.5 py-1 rounded-md mt-2.5 inline-flex items-center gap-1.5 tabular-nums max-w-full truncate">
-                          <span className="truncate">{computedDatePill}</span>
+                        {/* Refined Tinted Date Chip (never stark solid white, never truncated) */}
+                        <div className="f1-date-chip bg-[#181A20] border border-[#1E2028] text-[#F8FAFC] text-[11px] font-bold px-2.5 py-1 rounded-lg mt-2.5 inline-flex items-center gap-1.5 tabular-nums whitespace-nowrap">
+                          <span>{computedDatePill}</span>
                         </div>
                       </div>
 
-                      {/* Right Side: Authentic White Circuit Layout Map (w-24 h-16) */}
+                      {/* Right Side: Framed Motorsport Circuit Layout Map */}
                       <WhiteTrackMap
                         circuitId={wknd.circuitSvgId}
                         hostName={hostLabel}
-                        className="w-24 h-16 shrink-0"
+                        alt={wknd.circuitName || hostLabel}
+                        className="w-[98px] h-[70px] shrink-0 mt-1"
                       />
                     </div>
 
-                    {/* Clean Progressive Disclosure Summary Strip (FP1/FP2/FP3/Qualifying/Grid open when pressed) */}
-                    <div className="pt-2.5 border-t border-[#1E2028] flex items-center justify-between gap-2 text-xs">
+                    {/* Clean Footer Strip — Never Truncates Grand Prix Date/IST Time */}
+                    <div className="pt-2.5 border-t border-[#1E2028] flex items-center justify-between flex-wrap gap-2 text-xs">
                       {isWeekendCompleted && winnerBannerText ? (
-                        <div className="min-w-0 flex-1 flex items-center gap-1.5 text-emerald-300 font-semibold truncate">
-                          <span className="truncate">🏆 {winnerBannerText}</span>
+                        <div className="min-w-0 flex items-center gap-1.5 text-emerald-300 font-semibold">
+                          <span>🏆 {winnerBannerText}</span>
                         </div>
                       ) : gpSession ? (
-                        <div className="min-w-0 flex-1 flex items-center gap-1.5 text-[#8E95A5] truncate">
-                          <span className="font-bold text-[#E10600] uppercase shrink-0">
+                        <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[#8E95A5]">
+                          <span className="font-bold text-[#E10600] uppercase text-[10px] tracking-wider whitespace-nowrap">
                             Grand Prix:
                           </span>
-                          <span className="text-[#F8FAFC] font-semibold tabular-nums truncate">
-                            {gpSession.istDateLabel} •{' '}
-                            {formatSimpleCardTime(gpSession.startTimeISO)}
+                          <span className="text-[#F8FAFC] font-semibold tabular-nums whitespace-nowrap">
+                            {gpSession.istDateLabel} · {formatSimpleCardTime(gpSession.startTimeISO)}
                           </span>
                         </div>
                       ) : (
-                        <div className="text-[#8E95A5] truncate">
+                        <div className="text-[#8E95A5]">
                           {wknd.circuitName}
                         </div>
                       )}
 
-                      <span className="px-2 py-0.5 rounded bg-[#181A20] border border-[#1E2028] text-[10px] font-bold uppercase tracking-wider text-[#8E95A5] shrink-0 whitespace-nowrap">
-                        Tap for FP1–GP & Grid →
+                      <span className="px-2 py-0.5 rounded-full bg-[#181A20] border border-[#1E2028] text-[10px] font-semibold text-[#8E95A5] shrink-0 whitespace-nowrap">
+                        Sessions &amp; Grid →
                       </span>
                     </div>
                   </div>

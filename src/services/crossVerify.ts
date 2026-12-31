@@ -6,7 +6,7 @@ import {
   F1Weekend,
   FootballMatch,
 } from '../types/sports';
-import { F1_LOGOS, GP_FLAGS } from '../data/logos';
+import { F1_LOGOS, resolveF1CircuitSvgId, resolveF1CountryFlagUrl } from '../data/logos';
 import {
   fetchWithResilience,
   formatIST,
@@ -626,37 +626,8 @@ export async function fetchESPNF1Calendar(
   if (events.length === 0) return [];
 
   const nowMs = Date.now();
-  const inferSvgId = (name: string): CircuitSvgId => {
-    const l = name.toLowerCase();
-    if (l.includes('bahrain') || l.includes('sakhir')) return 'bahrain';
-    if (l.includes('saudi') || l.includes('jeddah')) return 'jeddah';
-    if (l.includes('austral')) return 'albert_park';
-    if (l.includes('japan') || l.includes('suzuka')) return 'suzuka';
-    if (l.includes('chin') || l.includes('shanghai')) return 'shanghai';
-    if (l.includes('miami')) return 'miami';
-    if (l.includes('imola') || l.includes('emilia')) return 'imola';
-    if (l.includes('monaco')) return 'monaco';
-    if (l.includes('canad') || l.includes('montreal')) return 'montreal';
-    if (l.includes('barcelona') || l.includes('catalunya')) return 'barcelona';
-    if (l.includes('spain') || l.includes('madrid')) return 'madrid';
-    if (l.includes('austria') || l.includes('spielberg')) return 'red_bull_ring';
-    if (l.includes('brit') || l.includes('silverstone')) return 'silverstone';
-    if (l.includes('hungar')) return 'hungaroring';
-    if (l.includes('belgi') || l.includes('spa')) return 'spa';
-    if (l.includes('dutch') || l.includes('zandvoort')) return 'zandvoort';
-    if (l.includes('ital') || l.includes('monza')) return 'monza';
-    if (l.includes('azerb') || l.includes('baku')) return 'baku';
-    if (l.includes('singapore')) return 'marina_bay';
-    if (l.includes('united states') || l.includes('austin')) return 'cota';
-    if (l.includes('mexic')) return 'mexico';
-    if (l.includes('brazil') || l.includes('são paulo') || l.includes('sao paulo')) return 'interlagos';
-    if (l.includes('vegas')) return 'vegas';
-    if (l.includes('qatar') || l.includes('lusail')) return 'lusail';
-    if (l.includes('abu dhabi') || l.includes('yas')) return 'yas_marina';
-    if (l.includes('portug') || l.includes('portim')) return 'portimao';
-    if (l.includes('turk') || l.includes('istanbul')) return 'istanbul';
-    return 'interlagos';
-  };
+  const inferSvgId = (name: string): CircuitSvgId =>
+    resolveF1CircuitSvgId(name) as CircuitSvgId;
 
   return events.map((ev, idx): F1Weekend => {
     const round = idx + 1;
@@ -727,8 +698,8 @@ export async function fetchESPNF1Calendar(
       officialTitle: String(ev?.name || gpName).toUpperCase(),
       circuitName: venueName,
       city: city || country,
-      countryFlagUrl: GP_FLAGS.GB,
-      circuitSvgId: inferSvgId(`${gpName} ${venueName} ${country}`),
+      countryFlagUrl: resolveF1CountryFlagUrl(`${gpName} ${venueName} ${country} ${city}`),
+      circuitSvgId: inferSvgId(`${gpName} ${venueName} ${country} ${city}`),
       laps: 0,
       circuitLengthKm: '',
       raceDistanceKm: '',

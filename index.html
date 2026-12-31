@@ -1,8 +1,37 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="dark" data-theme="pitch-dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <script>
+      (function () {
+        var colors = {
+          'pitch-dark': '#08090C',
+          'daylight-minimal': '#F1F5F9',
+          'carbon-telemetry': '#0B0A0A',
+          'midnight-turf': '#071018',
+          'championship-gold': '#0A0906'
+        };
+        var id = 'pitch-dark';
+        try {
+          var stored = localStorage.getItem('apex_pitch_verified_v5_theme');
+          if (stored) {
+            stored = stored.replace(/^"|"$/g, '');
+            if (colors[stored]) id = stored;
+          } else if (localStorage.getItem('apex_pitch_verified_v5_theme_dark') === 'false') {
+            id = 'daylight-minimal';
+          }
+        } catch (e) {}
+        var isDark = id !== 'daylight-minimal';
+        var root = document.documentElement;
+        root.setAttribute('data-theme', id);
+        root.classList.toggle('dark', isDark);
+        root.classList.toggle('light', !isDark);
+        root.style.colorScheme = isDark ? 'dark' : 'light';
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', colors[id]);
+      })();
+    </script>
     <title>APEX // PITCH — IST Football & F1 Companion</title>
     <meta name="description" content="Mobile sports companion for tracking Football club schedules and Formula 1 race weekends in Indian Standard Time (IST, UTC+5:30) with clash detection, live telemetry, and custom alarms." />
     <meta property="og:title" content="APEX // PITCH — IST Football & F1 Companion" />

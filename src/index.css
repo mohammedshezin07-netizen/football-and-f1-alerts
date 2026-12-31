@@ -1,8 +1,12 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ============================================================================
+   APEX // PITCH — 5-THEME SEMANTIC DESIGN TOKENS
+   ============================================================================ */
 @layer base {
-  :root {
+  :root,
+  [data-theme="pitch-dark"] {
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-display: 'Titillium Web', 'Plus Jakarta Sans', sans-serif;
     --font-mono: 'JetBrains Mono', 'Titillium Web', monospace;
@@ -10,6 +14,120 @@
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --safe-left: env(safe-area-inset-left, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
+
+    /* Pitch Dark (Default) */
+    --bg-outer: #040507;
+    --bg-primary: #08090C;
+    --bg-card: #111318;
+    --bg-elevated: #181B22;
+    --bg-header: rgba(8, 9, 12, 0.90);
+    --nav-bg: rgba(14, 16, 21, 0.94);
+    --text-primary: #F8FAFC;
+    --text-secondary: #CBD5E1;
+    --text-muted: #8E95A5;
+    --border-subtle: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --accent-primary: #10B981;
+    --accent-primary-soft: rgba(16, 185, 129, 0.14);
+    --accent-primary-contrast: #06140F;
+    --accent-secondary: #E10600;
+    --accent-secondary-soft: rgba(225, 6, 0, 0.14);
+    --accent-gold: #F59E0B;
+    --hero-gradient: linear-gradient(135deg, #181B22 0%, #111318 55%, #2D0B0E 100%);
+    --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --track-filter: brightness(0) invert(1);
+  }
+
+  [data-theme="daylight-minimal"] {
+    --bg-outer: #E2E8F0;
+    --bg-primary: #F1F5F9;
+    --bg-card: #FFFFFF;
+    --bg-elevated: #E8EEF5;
+    --bg-header: rgba(255, 255, 255, 0.92);
+    --nav-bg: rgba(255, 255, 255, 0.95);
+    --text-primary: #0F172A;
+    --text-secondary: #334155;
+    --text-muted: #556276;
+    --border-subtle: rgba(15, 23, 42, 0.10);
+    --border-strong: rgba(15, 23, 42, 0.18);
+    --accent-primary: #059669;
+    --accent-primary-soft: rgba(5, 150, 105, 0.12);
+    --accent-primary-contrast: #FFFFFF;
+    --accent-secondary: #DC2626;
+    --accent-secondary-soft: rgba(220, 38, 38, 0.10);
+    --accent-gold: #B45309;
+    --hero-gradient: linear-gradient(135deg, #1E293B 0%, #0F172A 60%, #450A0A 100%);
+    --card-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+    --track-filter: brightness(0) saturate(100%) opacity(0.85);
+  }
+
+  [data-theme="carbon-telemetry"] {
+    --bg-outer: #050404;
+    --bg-primary: #0B0A0A;
+    --bg-card: #141213;
+    --bg-elevated: #1E1A1B;
+    --bg-header: rgba(11, 10, 10, 0.92);
+    --nav-bg: rgba(18, 15, 16, 0.95);
+    --text-primary: #F9FAFB;
+    --text-secondary: #DDD6D9;
+    --text-muted: #A39A9E;
+    --border-subtle: rgba(225, 6, 0, 0.16);
+    --border-strong: rgba(225, 6, 0, 0.30);
+    --accent-primary: #E10600;
+    --accent-primary-soft: rgba(225, 6, 0, 0.16);
+    --accent-primary-contrast: #FFFFFF;
+    --accent-secondary: #F59E0B;
+    --accent-secondary-soft: rgba(245, 158, 11, 0.14);
+    --accent-gold: #F59E0B;
+    --hero-gradient: linear-gradient(135deg, #1E1415 0%, #141213 50%, #3E0908 100%);
+    --card-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+    --track-filter: brightness(0) invert(1);
+  }
+
+  [data-theme="midnight-turf"] {
+    --bg-outer: #030910;
+    --bg-primary: #071018;
+    --bg-card: #0D1926;
+    --bg-elevated: #132436;
+    --bg-header: rgba(7, 16, 24, 0.92);
+    --nav-bg: rgba(11, 22, 34, 0.95);
+    --text-primary: #F1F7FD;
+    --text-secondary: #C5D9EB;
+    --text-muted: #86A1BA;
+    --border-subtle: rgba(56, 189, 248, 0.14);
+    --border-strong: rgba(56, 189, 248, 0.28);
+    --accent-primary: #10B981;
+    --accent-primary-soft: rgba(16, 185, 129, 0.16);
+    --accent-primary-contrast: #051611;
+    --accent-secondary: #38BDF8;
+    --accent-secondary-soft: rgba(56, 189, 248, 0.14);
+    --accent-gold: #FBBF24;
+    --hero-gradient: linear-gradient(135deg, #132436 0%, #0D1926 55%, #07332C 100%);
+    --card-shadow: 0 2px 6px rgba(0, 8, 16, 0.45);
+    --track-filter: brightness(0) invert(1);
+  }
+
+  [data-theme="championship-gold"] {
+    --bg-outer: #050402;
+    --bg-primary: #0A0906;
+    --bg-card: #13110C;
+    --bg-elevated: #1D1911;
+    --bg-header: rgba(10, 9, 6, 0.92);
+    --nav-bg: rgba(16, 14, 9, 0.95);
+    --text-primary: #FCF8EE;
+    --text-secondary: #E6DEC8;
+    --text-muted: #A99E85;
+    --border-subtle: rgba(212, 175, 55, 0.18);
+    --border-strong: rgba(212, 175, 55, 0.34);
+    --accent-primary: #D4AF37;
+    --accent-primary-soft: rgba(212, 175, 55, 0.16);
+    --accent-primary-contrast: #161205;
+    --accent-secondary: #F59E0B;
+    --accent-secondary-soft: rgba(245, 158, 11, 0.14);
+    --accent-gold: #E5C158;
+    --hero-gradient: linear-gradient(135deg, #211C12 0%, #13110C 55%, #3B2D0E 100%);
+    --card-shadow: 0 2px 8px rgba(0, 0, 0, 0.50);
+    --track-filter: brightness(0) invert(0.95) sepia(0.35) saturate(1.4);
   }
 
   html,
@@ -31,8 +149,9 @@
     font-variant-numeric: tabular-nums;
     padding-left: var(--safe-left);
     padding-right: var(--safe-right);
-    background-color: #0A0A0C;
-    color: #F8FAFC;
+    background-color: var(--bg-outer);
+    color: var(--text-primary);
+    transition: background-color 180ms ease, color 180ms ease;
   }
 
   .font-mono {
@@ -45,124 +164,145 @@
   }
 }
 
-/* Native Mobile Safe Area Utilities for Camera Notches, Punch-Holes & Gesture Bars */
-.pt-safe {
-  padding-top: env(safe-area-inset-top, 0px);
-}
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-.pl-safe {
-  padding-left: env(safe-area-inset-left, 0px);
-}
-.pr-safe {
-  padding-right: env(safe-area-inset-right, 0px);
-}
-.pb-safe-nav {
-  padding-bottom: max(env(safe-area-inset-bottom, 0px), 0px);
-}
+/* Native Mobile Safe Area Utilities */
+.pt-safe { padding-top: env(safe-area-inset-top, 0px); }
+.pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
+.pl-safe { padding-left: env(safe-area-inset-left, 0px); }
+.pr-safe { padding-right: env(safe-area-inset-right, 0px); }
+.pb-safe-nav { padding-bottom: max(env(safe-area-inset-bottom, 0px), 4px); }
 
 /* Hide scrollbars on horizontal filter strips while keeping scrollability */
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
+.no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
 
+/* Track map image filter matches active theme surface */
+.f1-track-map-img {
+  filter: var(--track-filter);
+}
+
 /* ============================================================================
-   DAYLIGHT EDITORIAL THEME (html:not(.dark))
-   Cleanly maps dark surfaces and typography to high-contrast daylight surfaces
-   when Day mode is active, while preserving brand accents and hero banners.
+   SEMANTIC MAPPING OF LEGACY HEX UTILITIES ACROSS ALL 5 THEMES
+   Ensures every card, chip, modal, table & button stays cohesive in every theme
    ============================================================================ */
-html:not(.dark) body {
-  background-color: #E2E8F0;
-  color: #0F172A;
+.bg-\[\#050608\],
+.bg-\[\#0A0A0C\] {
+  background-color: var(--bg-primary) !important;
 }
 
-html:not(.dark) .bg-\[\#050608\],
-html:not(.dark) .bg-\[\#0A0A0C\] {
-  background-color: #F1F5F9 !important;
+.bg-\[\#0E1015\],
+.bg-\[\#0B0B10\],
+.bg-\[\#0B0B10\]\/95,
+.bg-\[\#0A0A0C\]\/95 {
+  background-color: var(--bg-header) !important;
 }
 
-html:not(.dark) .bg-\[\#0E1015\],
-html:not(.dark) .bg-\[\#0B0B10\],
-html:not(.dark) .bg-\[\#0B0B10\]\/95,
-html:not(.dark) .bg-\[\#0A0A0C\]\/95 {
-  background-color: #FFFFFF !important;
+.bg-\[\#121316\],
+.bg-\[\#15151E\] {
+  background-color: var(--bg-card) !important;
+  box-shadow: var(--card-shadow);
 }
 
-html:not(.dark) .bg-\[\#121316\],
-html:not(.dark) .bg-\[\#15151E\] {
-  background-color: #FFFFFF !important;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+.bg-\[\#181A20\],
+.bg-\[\#1F1F2B\],
+.bg-\[\#1F1F2B\]\/60,
+.bg-\[\#1A1A26\] {
+  background-color: var(--bg-elevated) !important;
 }
 
-html:not(.dark) .bg-\[\#181A20\],
-html:not(.dark) .bg-\[\#1F1F2B\],
-html:not(.dark) .bg-\[\#1F1F2B\]\/60,
-html:not(.dark) .bg-\[\#1A1A26\] {
-  background-color: #F1F5F9 !important;
+.border-\[\#1E2028\],
+.border-white\/5,
+.border-white\/10,
+.border-white\/15 {
+  border-color: var(--border-subtle) !important;
 }
 
-html:not(.dark) .border-\[\#1E2028\],
-html:not(.dark) .border-white\/5,
-html:not(.dark) .border-white\/10,
-html:not(.dark) .border-white\/15,
-html:not(.dark) .border-white\/20 {
-  border-color: #CBD5E1 !important;
+.border-white\/20,
+.border-white\/25 {
+  border-color: var(--border-strong) !important;
 }
 
-html:not(.dark) .divide-\[\#1E2028\] > :not([hidden]) ~ :not([hidden]),
-html:not(.dark) .divide-white\/5 > :not([hidden]) ~ :not([hidden]) {
-  border-color: #E2E8F0 !important;
+.divide-\[\#1E2028\] > :not([hidden]) ~ :not([hidden]),
+.divide-white\/5 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--border-subtle) !important;
 }
 
-html:not(.dark) .text-\[\#F8FAFC\],
-html:not(.dark) .text-white {
-  color: #0F172A !important;
+.text-\[\#F8FAFC\],
+[data-theme="daylight-minimal"] .text-white {
+  color: var(--text-primary) !important;
 }
 
-/* Keep white text on red, dark, and gradient F1 hero surfaces in Daylight mode */
-html:not(.dark) .bg-\[\#E10600\].text-white,
-html:not(.dark) .bg-\[\#E10600\] .text-white,
-html:not(.dark) .bg-\[\#E10600\].text-\[\#F8FAFC\],
-html:not(.dark) .bg-\[\#E10600\] .text-\[\#F8FAFC\],
-html:not(.dark) [data-testid="f1-next-up-hero-card"] .text-white,
-html:not(.dark) [data-testid="f1-next-up-hero-card"] .text-\[\#F8FAFC\],
-html:not(.dark) [data-testid="f1-next-up-hero-card"] .text-zinc-300,
-html:not(.dark) [data-testid="f1-next-up-hero-card"] .text-\[\#8E95A5\] {
-  color: #F8FAFC !important;
+.text-\[\#8E95A5\] {
+  color: var(--text-muted) !important;
 }
 
-html:not(.dark) .text-zinc-200,
-html:not(.dark) .text-zinc-300 {
-  color: #334155 !important;
+[data-theme="daylight-minimal"] .text-zinc-200,
+[data-theme="daylight-minimal"] .text-zinc-300 {
+  color: var(--text-secondary) !important;
 }
 
-html:not(.dark) .text-\[\#8E95A5\],
-html:not(.dark) .text-zinc-400,
-html:not(.dark) .text-zinc-500 {
-  color: #475569 !important;
+[data-theme="daylight-minimal"] .text-zinc-400,
+[data-theme="daylight-minimal"] .text-zinc-500 {
+  color: var(--text-muted) !important;
 }
 
-html:not(.dark) .text-amber-300,
-html:not(.dark) .text-amber-400 {
+[data-theme="daylight-minimal"] .text-amber-300,
+[data-theme="daylight-minimal"] .text-amber-400 {
   color: #B45309 !important;
 }
 
-html:not(.dark) .text-emerald-300,
-html:not(.dark) .text-emerald-400 {
+[data-theme="daylight-minimal"] .text-emerald-300,
+[data-theme="daylight-minimal"] .text-emerald-400 {
   color: #047857 !important;
 }
 
-/* Invert white circuit track outlines on white cards in Day mode, except inside the dark Next Up hero card */
-html:not(.dark) svg[aria-label*="Circuit Track Map"] {
-  filter: invert(0.85) hue-rotate(180deg);
+/* Preserve stark contrast inside dark hero banners & red accent pills */
+[data-testid="f1-next-up-hero-card"] {
+  background: var(--hero-gradient) !important;
+  border-color: var(--border-strong) !important;
 }
 
-html:not(.dark) [data-testid="f1-next-up-hero-card"] svg[aria-label*="Circuit Track Map"] {
+[data-theme="daylight-minimal"] [data-testid="f1-next-up-hero-card"] .text-white,
+[data-theme="daylight-minimal"] [data-testid="f1-next-up-hero-card"] .text-\[\#F8FAFC\],
+[data-theme="daylight-minimal"] .bg-\[\#E10600\].text-white,
+[data-theme="daylight-minimal"] .bg-\[\#E10600\] .text-white,
+[data-theme="daylight-minimal"] .bg-\[\#E10600\].text-\[\#F8FAFC\],
+[data-theme="daylight-minimal"] .bg-\[\#E10600\] .text-\[\#F8FAFC\] {
+  color: #F8FAFC !important;
+}
+
+[data-theme="daylight-minimal"] [data-testid="f1-next-up-hero-card"] .text-\[\#8E95A5\],
+[data-theme="daylight-minimal"] [data-testid="f1-next-up-hero-card"] .text-zinc-300 {
+  color: #CBD5E1 !important;
+}
+
+[data-theme="daylight-minimal"] [data-testid="f1-next-up-hero-card"] .bg-\[\#181A20\],
+[data-theme="daylight-minimal"] [data-testid="f1-next-up-hero-card"] .f1-date-chip {
+  background-color: rgba(255, 255, 255, 0.10) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  color: #F8FAFC !important;
+}
+
+[data-theme="daylight-minimal"] [data-testid="f1-next-up-hero-card"] .f1-track-map-img {
+  filter: brightness(0) invert(1) !important;
+}
+
+[data-theme="daylight-minimal"] [data-testid="f1-next-up-hero-card"] svg[aria-label*="Circuit Track Map"] {
+  color: #F8FAFC !important;
+}
+
+[data-theme="daylight-minimal"] svg[aria-label*="Circuit Track Map"] {
   filter: none;
 }
 
+/* Soften legacy solid-white pill buttons so they harmonize with every theme */
+.bg-\[\#F8FAFC\].text-\[\#0A0A0C\] {
+  background-color: var(--accent-primary) !important;
+  color: var(--accent-primary-contrast) !important;
+}
+
+.bg-\[\#F8FAFC\].text-\[\#0A0A0C\].border-\[\#F8FAFC\] {
+  border-color: var(--accent-primary) !important;
+}

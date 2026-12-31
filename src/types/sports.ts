@@ -330,7 +330,9 @@ export type CircuitSvgId =
   | 'yas_marina'
   | 'portimao'
   | 'madrid'
-  | 'istanbul';
+  | 'istanbul'
+  | 'catalunya'
+  | 'unknown';
 
 export interface F1Weekend {
   id: string;

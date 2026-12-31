@@ -13,6 +13,7 @@ import {
 } from '../types/sports';
 import { F1_LOGOS } from '../data/logos';
 import { toStrictUTCDate } from '../services/apiClient';
+import { fuzzyScore, matchesFuzzy, rankFuzzyItems } from './fuzzySearch';
 
 /**
  * Formats an ISO UTC timestamp into a 12-hour IST time string (e.g., "10:30 PM IST" or "01:30 AM IST")
@@ -555,24 +556,19 @@ export function matchesTeamSearchQuery(
   const query = normalizeSearchText(rawQuery || '');
   if (!query) return true;
 
-  const compactQuery = query.replace(/\s+/g, '');
-  const queryTokens = query.split(' ').filter(Boolean);
-
-  const checkSingleTeam = (team: { code: string; name: string }): boolean => {
-    const phrases = buildTeamSearchablePhrases(team);
-    for (const phrase of phrases) {
-      if (phrase.includes(query) || phrase.replace(/\s+/g, '').includes(compactQuery)) {
-        return true;
-      }
-    }
-    const combinedCorpus = phrases.join(' ');
-    return (
-      queryTokens.length > 0 &&
-      queryTokens.every((tok) => combinedCorpus.includes(tok))
-    );
-  };
-
-  return checkSingleTeam(match.homeTeam) || checkSingleTeam(match.awayTeam);
+  const homePhrases = buildTeamSearchablePhrases(match.homeTeam);
+  const awayPhrases = buildTeamSearchablePhrases(match.awayTeam);
+  return matchesFuzzy(query, [
+    match.homeTeam.name,
+    match.homeTeam.code,
+    match.awayTeam.name,
+    match.awayTeam.code,
+    match.competition,
+    match.venue,
+    match.city,
+    ...homePhrases,
+    ...awayPhrases,
+  ]);
 }
 
 /**
@@ -635,8 +631,26 @@ export function filterFootballMatches(
     const timeB = new Date(b.startTimeISO).getTime();
 
     if (hasSearchQuery) {
-      // When searching for a team's fixtures, show Upcoming & Live fixtures first (chronological),
-      // followed by recent Completed Results (most recent first).
+      const scoreA = fuzzyScore(searchQuery, [
+        a.homeTeam.name,
+        a.homeTeam.code,
+        a.awayTeam.name,
+        a.awayTeam.code,
+        a.competition,
+        ...buildTeamSearchablePhrases(a.homeTeam),
+        ...buildTeamSearchablePhrases(a.awayTeam),
+      ]);
+      const scoreB = fuzzyScore(searchQuery, [
+        b.homeTeam.name,
+        b.homeTeam.code,
+        b.awayTeam.name,
+        b.awayTeam.code,
+        b.competition,
+        ...buildTeamSearchablePhrases(b.homeTeam),
+        ...buildTeamSearchablePhrases(b.awayTeam),
+      ]);
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      // Tie-break: Upcoming & Live fixtures first (chronological), then Completed Results (most recent first).
       const isFinishedA =
         a.liveStatus === 'FINAL' || a.timeWindow === 'PAST_RESULTS';
       const isFinishedB =
@@ -973,17 +987,14 @@ export function filterArchiveItems(
   query: string,
   sportFilter: SportFilter
 ): ArchiveItem[] {
-  const normalized = query.trim().toLowerCase();
+  const bySport = items.filter((item) =>
+    sportFilter === 'ALL' ? true : item.sport === sportFilter
+  );
+  if (!query.trim()) return bySport;
 
-  return items.filter((item) => {
-    if (sportFilter !== 'ALL' && item.sport !== sportFilter) {
-      return false;
-    }
-
-    if (!normalized) return true;
-
+  return rankFuzzyItems(bySport, query, (item) => {
     if (item.sport === 'FOOTBALL') {
-      const searchable = [
+      return [
         item.competition,
         item.matchweek,
         item.homeTeam.name,
@@ -992,24 +1003,20 @@ export function filterArchiveItems(
         item.awayTeam.code,
         item.venue,
         ...item.timeline.map((t) => t.player),
-      ]
-        .join(' ')
-        .toLowerCase();
-      return searchable.includes(normalized);
-    } else {
-      const searchable = [
-        item.grandPrixName,
-        item.circuitName,
-        item.fastestLap.driverName,
-        ...item.podium.map((p) => `${p.driverName} ${p.constructorName}`),
-        ...item.classificationTop10.map(
-          (c) => `${c.driverName} ${c.driverCode} ${c.constructorName}`
-        ),
-      ]
-        .join(' ')
-        .toLowerCase();
-      return searchable.includes(normalized);
+      ];
     }
+    return [
+      item.grandPrixName,
+      item.circuitName,
+      item.fastestLap.driverName,
+      item.fastestLap.driverCode,
+      ...item.podium.flatMap((p) => [p.driverName, p.driverCode, p.constructorName]),
+      ...item.classificationTop10.flatMap((c) => [
+        c.driverName,
+        c.driverCode,
+        c.constructorName,
+      ]),
+    ];
   });
 }
 

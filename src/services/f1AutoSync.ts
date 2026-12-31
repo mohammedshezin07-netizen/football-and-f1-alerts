@@ -11,7 +11,7 @@ import {
   F1Weekend,
   TyreCompound,
 } from '../types/sports';
-import { F1_LOGOS, GP_FLAGS } from '../data/logos';
+import { F1_LOGOS, GP_FLAGS, resolveF1CircuitSvgId, resolveF1CountryFlagUrl } from '../data/logos';
 import { F1_WEEKENDS } from '../data/seedData';
 import {
   fetchWithResilience,
@@ -439,7 +439,7 @@ export const FULL_2026_F1_DRIVER_STANDINGS: F1DriverStandingRow[] = [
     driverName: 'Alex Albon',
     driverNumber: 23,
     nationality: 'Thailand',
-    flagUrl: GP_FLAGS.GB,
+    flagUrl: GP_FLAGS.TH,
     headshotUrl: F1_DRIVER_HEADSHOTS.ALB,
     ergastDriverId: 'albon',
     rosterStatus: 'ACTIVE',
@@ -1923,19 +1923,7 @@ function resolveJolpicaConstructorMeta(
 
 function resolveNationalityFlagUrl(nationality?: string, fallbackUrl?: string): string {
   if (fallbackUrl) return fallbackUrl;
-  const nat = (nationality || '').toLowerCase();
-  if (nat.includes('british') || nat.includes('united kingdom')) return GP_FLAGS.GB;
-  if (nat.includes('dutch') || nat.includes('netherlands')) return GP_FLAGS.NL;
-  if (nat.includes('italian') || nat.includes('italy')) return GP_FLAGS.IT;
-  if (nat.includes('monegasque') || nat.includes('monaco')) return GP_FLAGS.MC;
-  if (nat.includes('spanish') || nat.includes('spain')) return GP_FLAGS.ES;
-  if (nat.includes('french') || nat.includes('france')) return GP_FLAGS.FR;
-  if (nat.includes('australian') || nat.includes('australia') || nat.includes('new zealand')) return GP_FLAGS.AU;
-  if (nat.includes('german') || nat.includes('germany') || nat.includes('finnish') || nat.includes('danish')) return GP_FLAGS.DE;
-  if (nat.includes('mexican') || nat.includes('mexico')) return GP_FLAGS.MX;
-  if (nat.includes('brazilian') || nat.includes('argentine')) return GP_FLAGS.BR;
-  if (nat.includes('canadian') || nat.includes('american')) return GP_FLAGS.US;
-  return GP_FLAGS.GB;
+  return resolveF1CountryFlagUrl(nationality);
 }
 
 export async function fetchF1StandingsBySeason(
@@ -3526,7 +3514,10 @@ export const F1_2026_FULL_SEASON: F1Weekend[] = [
       officialTitle: spec.officialTitle,
       circuitName: spec.circuitName,
       city: spec.city,
-      countryFlagUrl: spec.flagUrl,
+      countryFlagUrl:
+    resolveF1CountryFlagUrl(
+      `${spec.grandPrixName} ${spec.circuitName} ${spec.city} ${spec.hostName}`
+    ) || spec.flagUrl,
       circuitSvgId: spec.svgId,
       laps: spec.laps,
       circuitLengthKm: spec.lengthKm,
@@ -4062,7 +4053,10 @@ export const F1_2027_FULL_SEASON: F1Weekend[] = FIA_2027_CALENDAR_SPECS.map((spe
   officialTitle: spec.officialTitle,
   circuitName: spec.circuitName,
   city: spec.city,
-  countryFlagUrl: spec.flagUrl,
+  countryFlagUrl:
+    resolveF1CountryFlagUrl(
+      `${spec.grandPrixName} ${spec.circuitName} ${spec.city} ${spec.hostName}`
+    ) || spec.flagUrl,
   circuitSvgId: spec.svgId,
   laps: spec.laps,
   circuitLengthKm: spec.lengthKm,
@@ -4511,7 +4505,10 @@ export const F1_2025_HIGHLIGHT_SEASON: F1Weekend[] = COMPLETED_2025_ROUNDS_SPECS
     officialTitle: spec.officialTitle,
     circuitName: spec.circuitName,
     city: spec.city,
-    countryFlagUrl: spec.flagUrl,
+    countryFlagUrl:
+    resolveF1CountryFlagUrl(
+      `${spec.grandPrixName} ${spec.circuitName} ${spec.city} ${spec.hostName}`
+    ) || spec.flagUrl,
     circuitSvgId: spec.svgId,
     laps: spec.laps,
     circuitLengthKm: spec.lengthKm,
@@ -4784,7 +4781,10 @@ function resolveCircuitMetadataFromOpenF1(
       officialTitle: matchedSpec.officialTitle.replace(/\d{4}/g, String(seasonYear)),
       circuitName: matchedSpec.circuitName,
       city: matchedSpec.city,
-      flagUrl: matchedSpec.flagUrl,
+      flagUrl:
+        resolveF1CountryFlagUrl(
+          `${matchedSpec.grandPrixName} ${matchedSpec.circuitName} ${matchedSpec.city} ${matchedSpec.hostName} ${countryName} ${location}`
+        ) || matchedSpec.flagUrl,
       svgId: matchedSpec.svgId,
       trackCarbonName: matchedSpec.trackCarbonName,
       laps: matchedSpec.laps,
@@ -4793,15 +4793,17 @@ function resolveCircuitMetadataFromOpenF1(
     };
   }
 
+  const resolvedFlag = resolveF1CountryFlagUrl(`${circuitShortName} ${location} ${countryName}`);
+  const resolvedSvgId = resolveF1CircuitSvgId(`${circuitShortName} ${location} ${countryName}`) as CircuitSvgId;
   return {
     hostName: location || countryName || `Round ${round}`,
     grandPrixName: `${countryName || location} Grand Prix ${seasonYear}`,
     officialTitle: `FORMULA 1 ${(countryName || location).toUpperCase()} GRAND PRIX ${seasonYear}`,
     circuitName: circuitShortName || location || 'Formula 1 Circuit',
     city: location || countryName || '',
-    flagUrl: GP_FLAGS.GB,
-    svgId: 'silverstone',
-    trackCarbonName: countryName || 'Great Britain',
+    flagUrl: resolvedFlag,
+    svgId: resolvedSvgId,
+    trackCarbonName: countryName || location || '',
     laps: 58,
     lengthKm: '5.300 km',
     dateRangePill,

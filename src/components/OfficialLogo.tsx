@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 interface OfficialLogoProps {
   src: string;
@@ -12,8 +12,8 @@ interface OfficialLogoProps {
 /**
  * Reusable <OfficialLogo src={url} alt={name} /> component that renders official
  * Football club crests, league badges, Formula 1 constructor logos, and country flags
- * inside a clean, high-contrast badge container so dark logos (Juventus, Champions League,
- * Mercedes) remain 100% legible in #090A0C OLED Dark Mode.
+ * inside a clean, high-contrast badge container so dark logos remain legible across all themes.
+ * For unknown/missing flags, renders a neutral globe/checkered marker — never defaults to UK flag.
  */
 export const OfficialLogo: React.FC<OfficialLogoProps> = ({
   src,
@@ -24,6 +24,10 @@ export const OfficialLogo: React.FC<OfficialLogoProps> = ({
   fallbackCode,
 }) => {
   const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [src]);
 
   const sizeMap = {
     xs: 'w-5 h-5 p-0.5',
@@ -55,11 +59,13 @@ export const OfficialLogo: React.FC<OfficialLogoProps> = ({
   const isAlpineSvg = src.includes('cdn.simpleicons.org/alpine');
 
   if (shape === 'Flag') {
+    const showFlagImage = Boolean(src) && !hasError;
     return (
       <span
-        className={`inline-flex items-center justify-center overflow-hidden rounded-[3px] border border-[#E2E5EC] dark:border-[#2A303C] bg-[#FFFFFF] shrink-0 ${flagSizeMap[size]} ${className}`}
+        className={`inline-flex items-center justify-center overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shrink-0 ${flagSizeMap[size]} ${className}`}
+        title={alt}
       >
-        {!hasError ? (
+        {showFlagImage ? (
           <img
             src={src}
             alt={alt}
@@ -69,9 +75,21 @@ export const OfficialLogo: React.FC<OfficialLogoProps> = ({
             className="w-full h-full object-cover"
           />
         ) : (
-          <span className="font-mono text-[9px] font-bold text-[#0D0F12] tracking-tighter">
-            {initials.slice(0, 2)}
-          </span>
+          <svg
+            viewBox="0 0 24 16"
+            className="w-full h-full"
+            aria-label={alt || 'International Circuit'}
+          >
+            <rect width="24" height="16" fill="currentColor" className="text-slate-500/20" />
+            <rect x="0" y="0" width="6" height="4" fill="currentColor" className="text-slate-400/70" />
+            <rect x="12" y="0" width="6" height="4" fill="currentColor" className="text-slate-400/70" />
+            <rect x="6" y="4" width="6" height="4" fill="currentColor" className="text-slate-400/70" />
+            <rect x="18" y="4" width="6" height="4" fill="currentColor" className="text-slate-400/70" />
+            <rect x="0" y="8" width="6" height="4" fill="currentColor" className="text-slate-400/70" />
+            <rect x="12" y="8" width="6" height="4" fill="currentColor" className="text-slate-400/70" />
+            <rect x="6" y="12" width="6" height="4" fill="currentColor" className="text-slate-400/70" />
+            <rect x="18" y="12" width="6" height="4" fill="currentColor" className="text-slate-400/70" />
+          </svg>
         )}
       </span>
     );

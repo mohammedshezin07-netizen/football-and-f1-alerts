@@ -151,7 +151,121 @@ export const GP_FLAGS = {
   DK: 'https://flagcdn.com/w80/dk.png',
   AR: 'https://flagcdn.com/w80/ar.png',
   NZ: 'https://flagcdn.com/w80/nz.png',
+  AZ: 'https://flagcdn.com/w80/az.png',
+  SG: 'https://flagcdn.com/w80/sg.png',
+  SA: 'https://flagcdn.com/w80/sa.png',
+  BH: 'https://flagcdn.com/w80/bh.png',
+  AT: 'https://flagcdn.com/w80/at.png',
+  BE: 'https://flagcdn.com/w80/be.png',
+  HU: 'https://flagcdn.com/w80/hu.png',
+  PT: 'https://flagcdn.com/w80/pt.png',
+  TR: 'https://flagcdn.com/w80/tr.png',
+  MY: 'https://flagcdn.com/w80/my.png',
+  KR: 'https://flagcdn.com/w80/kr.png',
+  VN: 'https://flagcdn.com/w80/vn.png',
+  ZA: 'https://flagcdn.com/w80/za.png',
+  IN: 'https://flagcdn.com/w80/in.png',
+  RU: 'https://flagcdn.com/w80/ru.png',
+  SE: 'https://flagcdn.com/w80/se.png',
+  ID: 'https://flagcdn.com/w80/id.png',
+  CH: 'https://flagcdn.com/w80/ch.png',
 } as const;
+
+/**
+ * Resolves any F1 host country, city, circuit, GP name, or driver nationality
+ * to its true ISO-2 flag URL. Returns '' when genuinely unknown — never defaults to GB.
+ */
+export function resolveF1CountryFlagUrl(input?: string): string {
+  if (!input) return '';
+  const s = input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  // Host cities, circuits, countries & nationalities (ordered most-specific first)
+  if (/\b(azerbaijan|baku|azerbaijani)\b/.test(s)) return GP_FLAGS.AZ;
+  if (/\b(singapore|marina bay|singaporean)\b/.test(s)) return GP_FLAGS.SG;
+  if (/\b(saudi|jeddah|corniche)\b/.test(s)) return GP_FLAGS.SA;
+  if (/\b(bahrain|sakhir|bahraini)\b/.test(s)) return GP_FLAGS.BH;
+  if (/\b(qatar|lusail|losail)\b/.test(s)) return GP_FLAGS.QA;
+  if (/\b(abu dhabi|yas marina|yas island|uae|united arab emirates|emirati)\b/.test(s)) return GP_FLAGS.AE;
+  if (/\b(turkiye|turkey|istanbul|turkish)\b/.test(s)) return GP_FLAGS.TR;
+  if (/\b(portugal|portimao|algarve|portuguese)\b/.test(s)) return GP_FLAGS.PT;
+  if (/\b(hungary|hungaroring|budapest|hungarian)\b/.test(s)) return GP_FLAGS.HU;
+  if (/\b(belgium|spa-francorchamps|spa francorchamps|\bspa\b|stavelot|belgian)\b/.test(s)) return GP_FLAGS.BE;
+  if (/\b(austria|spielberg|red bull ring|styria|austrian)\b/.test(s)) return GP_FLAGS.AT;
+  if (/\b(spain|spanish|madrid|madring|barcelona|catalunya|montmelo)\b/.test(s)) return GP_FLAGS.ES;
+  if (/\b(monaco|monte carlo|monegasque)\b/.test(s)) return GP_FLAGS.MC;
+  if (/\b(italy|italian|monza|imola|emilia romagna|emilia-romagna|mugello)\b/.test(s)) return GP_FLAGS.IT;
+  if (/\b(netherlands|dutch|zandvoort|holland)\b/.test(s)) return GP_FLAGS.NL;
+  if (/\b(brazil|brazilian|interlagos|sao paulo|jose carlos pace)\b/.test(s)) return GP_FLAGS.BR;
+  if (/\b(mexico|mexican|hermanos rodriguez|mexico city)\b/.test(s)) return GP_FLAGS.MX;
+  if (/\b(canada|canadian|montreal|gilles villeneuve)\b/.test(s)) return GP_FLAGS.CA;
+  if (/\b(japan|japanese|suzuka|fuji)\b/.test(s)) return GP_FLAGS.JP;
+  if (/\b(china|chinese|shanghai)\b/.test(s)) return GP_FLAGS.CN;
+  if (/\b(australia|australian|melbourne|albert park)\b/.test(s)) return GP_FLAGS.AU;
+  if (/\b(new zealand|kiwi)\b/.test(s)) return GP_FLAGS.NZ;
+  if (/\b(france|french|le castellet|paul ricard|magny-cours)\b/.test(s)) return GP_FLAGS.FR;
+  if (/\b(germany|german|hockenheim|nurburgring)\b/.test(s)) return GP_FLAGS.DE;
+  if (/\b(finland|finnish)\b/.test(s)) return GP_FLAGS.FI;
+  if (/\b(denmark|danish)\b/.test(s)) return GP_FLAGS.DK;
+  if (/\b(thailand|thai)\b/.test(s)) return GP_FLAGS.TH;
+  if (/\b(argentina|argentine|buenos aires)\b/.test(s)) return GP_FLAGS.AR;
+  if (/\b(malaysia|sepang|malaysian)\b/.test(s)) return GP_FLAGS.MY;
+  if (/\b(korea|yeongam|korean)\b/.test(s)) return GP_FLAGS.KR;
+  if (/\b(vietnam|hanoi|vietnamese)\b/.test(s)) return GP_FLAGS.VN;
+  if (/\b(south africa|kyalami)\b/.test(s)) return GP_FLAGS.ZA;
+  if (/\b(india|indian|buddh|greater noida)\b/.test(s)) return GP_FLAGS.IN;
+  if (/\b(russia|sochi|russian)\b/.test(s)) return GP_FLAGS.RU;
+  if (/\b(sweden|swedish)\b/.test(s)) return GP_FLAGS.SE;
+  if (/\b(indonesia|indonesian)\b/.test(s)) return GP_FLAGS.ID;
+  if (/\b(switzerland|swiss)\b/.test(s)) return GP_FLAGS.CH;
+  if (/\b(united states|usa|miami|las vegas|austin|cota|circuit of the americas|american)\b/.test(s)) return GP_FLAGS.US;
+  if (/\b(great britain|united kingdom|british|silverstone|uk|england|brands hatch)\b/.test(s)) return GP_FLAGS.GB;
+
+  return '';
+}
+
+/**
+ * Resolves a circuit/GP/location string to its accurate SVG identifier.
+ * Returns 'unknown' instead of defaulting to Interlagos or Silverstone.
+ */
+export function resolveF1CircuitSvgId(input?: string): string {
+  if (!input) return 'unknown';
+  const l = input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (l.includes('bahrain') || l.includes('sakhir')) return 'bahrain';
+  if (l.includes('saudi') || l.includes('jeddah')) return 'jeddah';
+  if (l.includes('austral') || l.includes('melbourne') || l.includes('albert park')) return 'albert_park';
+  if (l.includes('japan') || l.includes('suzuka')) return 'suzuka';
+  if (l.includes('chin') || l.includes('shanghai')) return 'shanghai';
+  if (l.includes('miami')) return 'miami';
+  if (l.includes('imola') || l.includes('emilia')) return 'imola';
+  if (l.includes('monaco') || l.includes('monte carlo')) return 'monaco';
+  if (l.includes('canad') || l.includes('montreal')) return 'montreal';
+  if (l.includes('madrid') || l.includes('madring')) return 'madrid';
+  if (l.includes('barcelona') || l.includes('catalunya')) return 'barcelona';
+  if (l.includes('spain') || l.includes('spanish')) return 'madrid';
+  if (l.includes('austria') || l.includes('spielberg') || l.includes('red bull ring')) return 'red_bull_ring';
+  if (l.includes('brit') || l.includes('silverstone')) return 'silverstone';
+  if (l.includes('hungar') || l.includes('budapest')) return 'hungaroring';
+  if (l.includes('belgi') || l.includes('stavelot') || /\bspa\b/.test(l)) return 'spa';
+  if (l.includes('dutch') || l.includes('netherlands') || l.includes('zandvoort')) return 'zandvoort';
+  if (l.includes('ital') || l.includes('monza')) return 'monza';
+  if (l.includes('azerb') || l.includes('baku')) return 'baku';
+  if (l.includes('singapore') || l.includes('marina bay')) return 'marina_bay';
+  if (l.includes('united states') || l.includes('austin') || l.includes('cota')) return 'cota';
+  if (l.includes('mexic')) return 'mexico';
+  if (l.includes('brazil') || l.includes('sao paulo') || l.includes('interlagos')) return 'interlagos';
+  if (l.includes('vegas')) return 'vegas';
+  if (l.includes('qatar') || l.includes('lusail')) return 'lusail';
+  if (l.includes('abu dhabi') || l.includes('yas')) return 'yas_marina';
+  if (l.includes('portug') || l.includes('portim')) return 'portimao';
+  if (l.includes('turk') || l.includes('istanbul')) return 'istanbul';
+  return 'unknown';
+}
 
 export const LOGO_CACHE_NAME = 'apex-pitch-logos-v1';
 

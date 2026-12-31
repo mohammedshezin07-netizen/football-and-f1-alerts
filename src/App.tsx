@@ -80,6 +80,12 @@ import {
 import { AppInstallAndSyncModal } from './components/AppInstallAndSyncModal';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
+  ThemeId,
+  applyTheme,
+  getStoredThemeId,
+  saveThemeId,
+} from './utils/theme';
+import {
   cancelSamsungMatchAlarm,
   setSamsungMatchAlarm,
   syncQueuedNativeAlarmsWithin24Hours,
@@ -164,33 +170,13 @@ function writeStorage<T>(key: string, value: T): void {
   }
 }
 
-/**
- * Synchronously applies the 'dark' or 'light' class and color-scheme to document.documentElement
- * to guarantee zero flickering across initial mount and theme toggles.
- */
-function applyDocumentThemeClass(isDarkTheme: boolean): void {
-  if (typeof document === 'undefined') return;
-  const root = document.documentElement;
-  if (isDarkTheme) {
-    root.classList.add('dark');
-    root.classList.remove('light');
-    root.dataset.theme = 'dark';
-    root.style.colorScheme = 'dark';
-  } else {
-    root.classList.remove('dark');
-    root.classList.add('light');
-    root.dataset.theme = 'light';
-    root.style.colorScheme = 'light';
-  }
-}
-
 export default function App() {
   const { updateAvailable, applyUpdateNow } = usePWAInstall();
   const [activeTab, setActiveTab] = useState<ActiveTab>('SCHEDULE');
   const [showInstallAndSyncModal, setShowInstallAndSyncModal] = useState<boolean>(false);
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    const stored = readStorage<boolean>(STORAGE_KEYS.THEME_DARK, true);
-    applyDocumentThemeClass(stored);
+  const [themeId, setThemeId] = useState<ThemeId>(() => {
+    const stored = getStoredThemeId();
+    applyTheme(stored);
     return stored;
   });
   const [isOnline, setIsOnline] = useState<boolean>(() =>
@@ -389,19 +375,16 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [activeTab]);
 
-  // Synchronously sync dark/light mode class on <html> before browser paint to prevent flickering
+  // Synchronously sync 5-theme tokens & status bar color on <html> before paint
   useLayoutEffect(() => {
-    applyDocumentThemeClass(isDark);
-    writeStorage(STORAGE_KEYS.THEME_DARK, isDark);
-  }, [isDark]);
+    applyTheme(themeId);
+    saveThemeId(themeId);
+  }, [themeId]);
 
-  const handleToggleTheme = useCallback(() => {
-    setIsDark((prev) => {
-      const next = !prev;
-      applyDocumentThemeClass(next);
-      writeStorage(STORAGE_KEYS.THEME_DARK, next);
-      return next;
-    });
+  const handleSelectTheme = useCallback((nextId: ThemeId) => {
+    setThemeId(nextId);
+    applyTheme(nextId);
+    saveThemeId(nextId);
   }, []);
 
   useEffect(() => {
@@ -1140,18 +1123,20 @@ export default function App() {
 
   return (
     <div
-      data-theme={isDark ? 'dark' : 'light'}
-      className={`h-full w-full overflow-hidden flex flex-col transition-colors duration-200 ${
-        isDark ? 'bg-[#0A0A0C] text-[#F8FAFC]' : 'bg-[#E2E8F0] text-[#0F172A]'
-      }`}
+      data-theme={themeId}
+      className="h-full w-full overflow-hidden flex flex-col transition-colors duration-200"
+      style={{
+        backgroundColor: 'var(--bg-outer)',
+        color: 'var(--text-primary)',
+      }}
     >
       {/* Native Mobile Viewport Shell Container (430px max-width on desktop, full width on mobile) */}
       <div
-        className={`max-w-[430px] w-full mx-auto h-full flex-1 min-h-0 flex flex-col border-x relative shadow-2xl overflow-hidden transition-colors duration-200 ${
-          isDark
-            ? 'border-[#1E2028] bg-[#0A0A0C]'
-            : 'border-slate-300 bg-[#F8FAFC]'
-        }`}
+        className="max-w-[430px] w-full mx-auto h-full flex-1 min-h-0 flex flex-col border-x relative shadow-2xl overflow-hidden transition-colors duration-200"
+        style={{
+          borderColor: 'var(--border-subtle)',
+          backgroundColor: 'var(--bg-primary)',
+        }}
       >
         {/* Top Utility Bar (Permanently Docked at Top) */}
         <TopUtilityBar
@@ -1159,8 +1144,8 @@ export default function App() {
           onToggleOnline={() => setIsOnline((prev) => !prev)}
           spoilerFree={spoilerFree}
           onToggleSpoilerFree={() => setSpoilerFree((prev) => !prev)}
-          isDark={isDark}
-          onToggleTheme={handleToggleTheme}
+          themeId={themeId}
+          onSelectTheme={handleSelectTheme}
           lastVerifiedIST={lastSyncedAtIST}
           onOpenInstallAndSyncModal={() => setShowInstallAndSyncModal(true)}
         />
@@ -1291,18 +1276,23 @@ export default function App() {
           )}
         </main>
 
-        {/* Permanent Standard Premium Bottom Navigation Bar (Docked at Bottom on Both Mobile & Laptop) */}
+        {/* Permanent Premium Bottom Navigation Bar */}
         <nav
           aria-label="Primary Bottom Navigation"
           data-testid="primary-bottom-navigation"
-          className="shrink-0 w-full z-40 bg-[#0E1015] border-t border-[#1E2028] shadow-[0_-8px_24px_rgba(0,0,0,0.6)] pb-[max(env(safe-area-inset-bottom,0px),4px)]"
+          className="shrink-0 w-full z-40 backdrop-blur-xl border-t pb-[max(env(safe-area-inset-bottom,0px),6px)] transition-colors duration-200"
+          style={{
+            backgroundColor: 'var(--nav-bg)',
+            borderColor: 'var(--border-subtle)',
+            boxShadow: '0 -6px 24px rgba(0,0,0,0.22)',
+          }}
         >
           <div className="grid grid-cols-5 items-center h-[62px] px-1">
             <button
               type="button"
               onClick={() => setActiveTab('SCHEDULE')}
               aria-current={activeTab === 'SCHEDULE' ? 'page' : undefined}
-              className={`relative h-full flex flex-col items-center justify-center gap-1 px-1 min-w-0 overflow-hidden transition-colors ${
+              className={`relative h-full flex flex-col items-center justify-center gap-1 px-1 min-w-0 overflow-hidden active:scale-[0.94] transition-all ${
                 activeTab === 'SCHEDULE'
                   ? 'text-[#F8FAFC]'
                   : 'text-[#8E95A5] hover:text-[#F8FAFC]'
@@ -1361,7 +1351,7 @@ export default function App() {
               type="button"
               onClick={() => setActiveTab('STANDINGS')}
               aria-current={activeTab === 'STANDINGS' ? 'page' : undefined}
-              className={`relative h-full flex flex-col items-center justify-center gap-1 px-1 min-w-0 overflow-hidden transition-colors ${
+              className={`relative h-full flex flex-col items-center justify-center gap-1 px-1 min-w-0 overflow-hidden active:scale-[0.94] transition-all ${
                 activeTab === 'STANDINGS'
                   ? 'text-[#F8FAFC]'
                   : 'text-[#8E95A5] hover:text-[#F8FAFC]'
@@ -1390,7 +1380,7 @@ export default function App() {
               type="button"
               onClick={() => setActiveTab('ARCHIVE')}
               aria-current={activeTab === 'ARCHIVE' ? 'page' : undefined}
-              className={`relative h-full flex flex-col items-center justify-center gap-1 px-1 min-w-0 overflow-hidden transition-colors ${
+              className={`relative h-full flex flex-col items-center justify-center gap-1 px-1 min-w-0 overflow-hidden active:scale-[0.94] transition-all ${
                 activeTab === 'ARCHIVE'
                   ? 'text-[#F8FAFC]'
                   : 'text-[#8E95A5] hover:text-[#F8FAFC]'
@@ -1419,7 +1409,7 @@ export default function App() {
               type="button"
               onClick={() => setActiveTab('TEAMS_ALERTS')}
               aria-current={activeTab === 'TEAMS_ALERTS' ? 'page' : undefined}
-              className={`relative h-full flex flex-col items-center justify-center gap-1 px-1 min-w-0 overflow-hidden transition-colors ${
+              className={`relative h-full flex flex-col items-center justify-center gap-1 px-1 min-w-0 overflow-hidden active:scale-[0.94] transition-all ${
                 activeTab === 'TEAMS_ALERTS'
                   ? 'text-[#F8FAFC]'
                   : 'text-[#8E95A5] hover:text-[#F8FAFC]'

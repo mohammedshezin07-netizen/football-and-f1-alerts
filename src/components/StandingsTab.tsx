@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   CheckCircle2,
   RefreshCw,
+  Search,
   Users,
   X,
 } from 'lucide-react';
@@ -32,6 +33,7 @@ import { OfficialLogo } from './OfficialLogo';
 import { F1DriverAvatar } from './CircuitSvg';
 import { DriverCareerProfileModal } from './AlarmModalAndDrawers';
 import { F1_LOGOS } from '../data/logos';
+import { rankFuzzyItems } from '../utils/fuzzySearch';
 
 type StandingsPrimaryCategory = 'F1_WDC' | 'F1_WCC' | 'FOOTBALL_LEAGUES';
 
@@ -86,6 +88,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
     useState<boolean>(false);
   const [selectedDriverModal, setSelectedDriverModal] =
     useState<F1DriverCareerStats | null>(null);
+  const [standingsSearch, setStandingsSearch] = useState<string>('');
 
   // Dynamic Football Standings Cache keyed by `${leagueId}_${seasonYear}`
   const [syncedFootballTables, setSyncedFootballTables] = useState<
@@ -346,7 +349,15 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
       activeRows.push(d);
     }
 
-    if (!showReserveDrivers || selectedF1Season !== CURRENT_F1_YEAR) return activeRows;
+    if (!showReserveDrivers || selectedF1Season !== CURRENT_F1_YEAR) {
+      return rankFuzzyItems(activeRows, standingsSearch, (d) => [
+        d.driverName,
+        d.driverCode,
+        d.constructorName,
+        d.constructorCode,
+        d.nationality,
+      ]);
+    }
 
     const combined = [...activeRows];
 
@@ -396,8 +407,32 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
       }
     }
 
-    return combined;
-  }, [activeF1Drivers, showReserveDrivers, selectedF1Season, driverCareerCache]);
+    return rankFuzzyItems(combined, standingsSearch, (d) => [
+      d.driverName,
+      d.driverCode,
+      d.constructorName,
+      d.constructorCode,
+      d.nationality,
+    ]);
+  }, [activeF1Drivers, showReserveDrivers, selectedF1Season, driverCareerCache, standingsSearch]);
+
+  const displayedConstructors = useMemo(
+    () =>
+      rankFuzzyItems(activeF1Constructors, standingsSearch, (t) => [
+        t.constructorName,
+        t.constructorCode,
+      ]),
+    [activeF1Constructors, standingsSearch]
+  );
+
+  const displayedFootballRows = useMemo(
+    () =>
+      rankFuzzyItems(activeLeague.rows, standingsSearch, (r) => [
+        r.teamName,
+        r.teamCode,
+      ]),
+    [activeLeague.rows, standingsSearch]
+  );
 
   const handleOpenDriverProfile = (row: F1DriverStandingRow) => {
     const profile: F1DriverCareerStats =
@@ -450,6 +485,36 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
               </button>
             );
           })}
+        </div>
+
+        {/* Fuzzy Standings Search */}
+        <div className="relative flex items-center">
+          <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 pointer-events-none" />
+          <input
+            type="text"
+            value={standingsSearch}
+            onChange={(e) => setStandingsSearch(e.target.value)}
+            placeholder={
+              category === 'F1_WDC'
+                ? 'Search drivers (e.g., verstapen, ham, lec, ferari)...'
+                : category === 'F1_WCC'
+                ? 'Search constructors (e.g., ferari, mclaren, rbr)...'
+                : 'Search clubs (e.g., man cty, barca, kerala blster)...'
+            }
+            aria-label="Search standings"
+            data-testid="standings-search-input"
+            className="w-full h-9 pl-8 pr-10 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/75 transition-colors"
+          />
+          {standingsSearch.trim().length > 0 && (
+            <button
+              type="button"
+              onClick={() => setStandingsSearch('')}
+              aria-label="Clear standings search"
+              className="absolute right-2 w-6 h-6 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] active:scale-[0.95] transition-all"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -751,7 +816,11 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
               </div>
             ) : (
               <div className="divide-y divide-[#1E2028]">
-                {activeF1Constructors.map((team) => {
+                {displayedConstructors.length === 0 ? (
+                  <div className="px-4 py-8 text-center text-xs text-[var(--text-muted)]">
+                    No constructors match “{standingsSearch}”.
+                  </div>
+                ) : displayedConstructors.map((team) => {
                   const isFollowed = followedTeamCodes.includes(
                     team.constructorCode
                   );
@@ -972,7 +1041,11 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
               </div>
             ) : (
               <div className="divide-y divide-[#1E2028]">
-                {activeLeague.rows.map((row, idx) => {
+                {displayedFootballRows.length === 0 ? (
+                  <div className="px-4 py-8 text-center text-xs text-[var(--text-muted)]">
+                    No clubs match “{standingsSearch}”.
+                  </div>
+                ) : displayedFootballRows.map((row, idx) => {
                   const isFavorite =
                     followedTeamCodes.includes(row.teamCode) ||
                     row.teamCode === 'SAN' ||
