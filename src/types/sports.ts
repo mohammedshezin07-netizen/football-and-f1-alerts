@@ -62,6 +62,7 @@ export interface F1DriverStandingRow {
   countryFlagUrl?: string;
   headshotUrl?: string;
   ergastDriverId?: string;
+  isReserve?: boolean;
   rosterStatus?: 'ACTIVE' | 'RESERVE' | 'FORMER';
   status?: string;
   replacedByCode?: string;
@@ -159,6 +160,7 @@ export interface F1DriverCareerStats {
   countryFlagUrl?: string;
   headshotUrl?: string;
   ergastDriverId?: string;
+  isReserve?: boolean;
   rosterStatus?: 'ACTIVE' | 'RESERVE' | 'FORMER';
   status?: string;
   constructorName: string;

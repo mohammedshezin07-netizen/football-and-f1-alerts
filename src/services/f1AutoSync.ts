@@ -2166,7 +2166,22 @@ export async function fetchF1StandingsBySeason(
   const constructorPolesByCode = new Map<string, number>();
 
   const races = resultsJson?.MRData?.RaceTable?.Races;
-  if (Array.isArray(races)) {
+  const latestRaceDriverNames = new Set<string>();
+  const latestRaceDriverCodes = new Set<string>();
+  if (Array.isArray(races) && races.length > 0) {
+    const latestRace = races[races.length - 1];
+    const latestResults = Array.isArray(latestRace?.Results) ? latestRace.Results : [];
+    for (const lr of latestResults) {
+      const lrCode = String(
+        lr?.Driver?.code || lr?.Driver?.familyName?.slice(0, 3) || ''
+      ).toUpperCase();
+      const lrName = normalizeDriverNameKey(
+        `${lr?.Driver?.givenName || ''} ${lr?.Driver?.familyName || ''}`.trim()
+      );
+      if (lrCode) latestRaceDriverCodes.add(lrCode);
+      if (lrName) latestRaceDriverNames.add(lrName);
+    }
+
     for (const race of races) {
       const results = Array.isArray(race?.Results) ? race.Results : [];
       for (const res of results) {
@@ -2244,6 +2259,14 @@ export async function fetchF1StandingsBySeason(
         ? 'LEADER'
         : `-${Number((leaderPoints - pts).toFixed(1))}`;
 
+    const fullNameKey = normalizeDriverNameKey(fullName);
+    const hasLatestRaceGrid = latestRaceDriverNames.size >= 16 || latestRaceDriverCodes.size >= 16;
+    const isInLatestRace =
+      hasLatestRaceGrid &&
+      ((fullNameKey && latestRaceDriverNames.has(fullNameKey)) ||
+        (code && latestRaceDriverCodes.has(code)));
+    const isReserveDriver = hasLatestRaceGrid ? !isInLatestRace : false;
+
     parsedDrivers.push({
       position: pos,
       rank: pos,
@@ -2259,8 +2282,9 @@ export async function fetchF1StandingsBySeason(
         known?.headshotUrl ||
         '',
       ergastDriverId: String(dObj.driverId || known?.ergastDriverId || code.toLowerCase()),
-      rosterStatus: 'ACTIVE',
-      status: 'ACTIVE',
+      isReserve: isReserveDriver,
+      rosterStatus: isReserveDriver ? 'RESERVE' : 'ACTIVE',
+      status: isReserveDriver ? 'FORMER / RESERVE' : 'ACTIVE',
       constructorCode: cMeta.code,
       constructorName: cMeta.name,
       constructorLogo: cMeta.logo,
@@ -2629,21 +2653,33 @@ export async function syncF1RosterAndStandings(
     }
   }
 
-  // Priority 2 source: Jolpica current season last race results active car number
+  // Priority 2 source: Jolpica current season last race results active car number + latest race grid
   const lastRaceNumByName = new Map<string, number>();
   const lastRaceNumByCode = new Map<string, number>();
+  const lastRaceGridNames = new Set<string>();
+  const lastRaceGridCodes = new Set<string>();
   const lastRaceResults: any[] =
     jolpicaLastResultsRaw?.MRData?.RaceTable?.Races?.[0]?.Results || [];
   for (const res of lastRaceResults) {
-    const num = Number(res?.number) || 0;
-    if (!num) continue;
     const dObj = res?.Driver || {};
     const dCode = String(dObj.code || '').toUpperCase();
     const dFull = [dObj.givenName, dObj.familyName].filter(Boolean).join(' ').trim();
     const dNameKey = normalizeDriverNameKey(dFull);
+    if (dNameKey) lastRaceGridNames.add(dNameKey);
+    if (dCode) lastRaceGridCodes.add(dCode);
+    const num = Number(res?.number) || 0;
+    if (!num) continue;
     if (dNameKey) lastRaceNumByName.set(dNameKey, num);
     if (dCode) lastRaceNumByCode.set(dCode, num);
   }
+  const hasLatestRaceGrid = lastRaceGridNames.size >= 16 || lastRaceGridCodes.size >= 16;
+  const isDriverOnLatestRaceGrid = (driverName: string, code: string): boolean => {
+    if (!hasLatestRaceGrid) return true;
+    const nameKey = normalizeDriverNameKey(driverName);
+    if (nameKey && lastRaceGridNames.has(nameKey)) return true;
+    if (code && lastRaceGridCodes.has(code)) return true;
+    return false;
+  };
 
   // Also absorb active constructors from Jolpica when available
   const jolpicaConstructors: any[] =
@@ -2766,12 +2802,20 @@ export async function syncF1RosterAndStandings(
           stripF1SilhouetteTransform(row.headshotUrl || '') ||
           F1_DRIVER_HEADSHOTS[code] ||
           buildOfficialF1HeadshotUrlFromFullName(resolvedName);
+        const isOnMainGrid = hasLatestRaceGrid
+          ? isDriverOnLatestRaceGrid(resolvedName, code)
+          : !row.isReserve && row.rosterStatus !== 'RESERVE' && row.rosterStatus !== 'FORMER';
+        const isReserve = !isOnMainGrid;
+        const officialPos = row.position || idx + 1;
         return {
           ...row,
-          position: idx + 1,
-          rank: idx + 1,
+          position: officialPos,
+          rank: row.rank || officialPos,
           driverName: resolvedName,
           driverNumber: resolvedNumber,
+          isReserve,
+          rosterStatus: isReserve ? 'RESERVE' : 'ACTIVE',
+          status: isReserve ? 'FORMER / RESERVE' : 'ACTIVE',
           constructorName: resolvedTeamMeta?.name || resolvedTeamName || row.constructorName,
           constructorCode: resolvedTeamMeta?.code || row.constructorCode,
           constructorLogo: resolvedTeamMeta?.logo || row.constructorLogo,
@@ -2796,13 +2840,21 @@ export async function syncF1RosterAndStandings(
       );
       const nat = row.nationality || jd?.nationality || '';
       const flag = resolveF1CountryFlagUrl(nat) || row.flagUrl;
+      const isOnMainGrid = hasLatestRaceGrid
+        ? isDriverOnLatestRaceGrid(resolvedName, code)
+        : !row.isReserve && row.rosterStatus !== 'RESERVE' && row.rosterStatus !== 'FORMER';
+      const isReserve = !isOnMainGrid;
+      const officialPos = row.position || idx + 1;
 
       return {
         ...row,
-        position: idx + 1,
-        rank: idx + 1,
+        position: officialPos,
+        rank: row.rank || officialPos,
         driverName: resolvedName,
         driverNumber: resolvedNumber,
+        isReserve,
+        rosterStatus: isReserve ? 'RESERVE' : 'ACTIVE',
+        status: isReserve ? 'FORMER / RESERVE' : 'ACTIVE',
         constructorName: resolvedTeam?.name || liveOpen.teamName || row.constructorName,
         constructorCode: resolvedTeam?.code || row.constructorCode,
         constructorLogo: resolvedTeam?.logo || row.constructorLogo,
@@ -2843,6 +2895,10 @@ export async function syncF1RosterAndStandings(
       liveOpen.driverNumber,
       0
     );
+    const isOnMainGrid = hasLatestRaceGrid
+      ? isDriverOnLatestRaceGrid(resolvedName, code)
+      : false;
+    const isReserve = !isOnMainGrid;
     mergedDrivers.push({
       position: mergedDrivers.length + 1,
       rank: mergedDrivers.length + 1,
@@ -2857,6 +2913,9 @@ export async function syncF1RosterAndStandings(
         liveOpen.headshotUrl ||
         F1_DRIVER_HEADSHOTS[code] ||
         buildOfficialF1HeadshotUrlFromFullName(resolvedName),
+      isReserve,
+      rosterStatus: isReserve ? 'RESERVE' : 'ACTIVE',
+      status: isReserve ? 'FORMER / RESERVE' : 'ACTIVE',
       constructorName: resolvedTeam.name || liveOpen.teamName,
       constructorCode: resolvedTeam.code,
       constructorLogo: resolvedTeam.logo,
@@ -2883,6 +2942,10 @@ export async function syncF1RosterAndStandings(
       ? resolveJolpicaConstructorMeta(numMapHit[1].team, numMapHit[1].team)
       : null;
     const natFlag = jd.nationality ? resolveF1CountryFlagUrl(jd.nationality) : '';
+    const isOnMainGrid = hasLatestRaceGrid
+      ? isDriverOnLatestRaceGrid(jd.fullName, jd.code)
+      : false;
+    const isReserve = !isOnMainGrid;
     mergedDrivers.push({
       position: mergedDrivers.length + 1,
       rank: mergedDrivers.length + 1,
@@ -2896,6 +2959,9 @@ export async function syncF1RosterAndStandings(
       headshotUrl:
         F1_DRIVER_HEADSHOTS[jd.code] ||
         buildOfficialF1HeadshotUrlFromFullName(jd.fullName),
+      isReserve,
+      rosterStatus: isReserve ? 'RESERVE' : 'ACTIVE',
+      status: isReserve ? 'FORMER / RESERVE' : 'ACTIVE',
       constructorName: resolvedTeam?.name || numMapHit?.[1].team || '',
       constructorCode: resolvedTeam?.code || numMapHit?.[1].teamCode || '',
       constructorLogo: resolvedTeam?.logo || F1_LOGOS.F1_MAIN,

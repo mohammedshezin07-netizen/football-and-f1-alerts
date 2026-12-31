@@ -347,88 +347,131 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
   const activeF1Drivers = activeF1Data?.driverStandings || [];
   const activeF1Constructors = activeF1Data?.constructorStandings || [];
 
-  // Merge active F1 grid with reserve drivers when enabled (for 2026)
-  const displayedDrivers = useMemo(() => {
+  // Strictly split F1 drivers into Main Grid vs Reserve/Substitute/Former drivers.
+  // If a cached snapshot predates `isReserve` classification, fall back to a
+  // dynamic 2-seats-per-constructor rule (never mixing everyone into one flat list).
+  const isMarkedReserve = (d: F1DriverStandingRow): boolean =>
+    d.isReserve === true ||
+    d.status === 'FORMER / RESERVE' ||
+    d.rosterStatus === 'FORMER' ||
+    d.rosterStatus === 'RESERVE';
+
+  const { mainGridDrivers, reserveDrivers } = useMemo(() => {
     const seenCodes = new Set<string>();
-    const activeRows: F1DriverStandingRow[] = [];
+    const mainRows: F1DriverStandingRow[] = [];
+    const reserveRows: F1DriverStandingRow[] = [];
+    const hasExplicitReserveFlags = activeF1Drivers.some((d) => isMarkedReserve(d));
+    const seatsByConstructor = new Map<string, number>();
 
     for (const d of activeF1Drivers) {
       const code = (d.driverCode || d.driverId).toUpperCase();
-      const isReserveRow =
-        d.status === 'FORMER / RESERVE' ||
-        d.rosterStatus === 'FORMER' ||
-        d.rosterStatus === 'RESERVE';
-      if (isReserveRow || seenCodes.has(code)) continue;
-      seenCodes.add(code);
-      activeRows.push(d);
-    }
-
-    if (!showReserveDrivers || selectedF1Season !== CURRENT_F1_YEAR) {
-      return rankFuzzyItems(activeRows, standingsSearch, (d) => [
-        d.driverName,
-        d.driverCode,
-        d.constructorName,
-        d.constructorCode,
-        d.nationality,
-      ]);
-    }
-
-    const combined = [...activeRows];
-
-    for (const res of F1_RESERVE_DRIVERS_2026) {
-      const code = res.driverCode.toUpperCase();
       if (seenCodes.has(code)) continue;
       seenCodes.add(code);
-      combined.push({
-        ...res,
-        position: combined.length + 1,
-        rank: combined.length + 1,
-        status: 'FORMER / RESERVE',
-        rosterStatus: 'RESERVE',
-      });
+
+      if (isMarkedReserve(d)) {
+        reserveRows.push({
+          ...d,
+          isReserve: true,
+          rosterStatus: d.rosterStatus === 'FORMER' ? 'FORMER' : 'RESERVE',
+          status: 'FORMER / RESERVE',
+        });
+        continue;
+      }
+
+      // Dynamic safety net for cached snapshots missing `isReserve` flags:
+      // keep at most 2 race seats per constructor on the Main Grid.
+      const teamKey = (d.constructorCode || d.constructorName || '').toUpperCase();
+      if (!hasExplicitReserveFlags && teamKey && teamKey !== 'NEW' && teamKey !== 'F1') {
+        const usedSeats = seatsByConstructor.get(teamKey) || 0;
+        if (usedSeats >= 2) {
+          reserveRows.push({
+            ...d,
+            isReserve: true,
+            rosterStatus: 'RESERVE',
+            status: 'FORMER / RESERVE',
+          });
+          continue;
+        }
+        seatsByConstructor.set(teamKey, usedSeats + 1);
+      }
+
+      mainRows.push(d);
     }
 
-    for (const profile of Object.values(driverCareerCache)) {
-      const code = (profile.code || profile.id).toUpperCase();
-      const isReserveOrFormer =
-        profile.status === 'FORMER / RESERVE' ||
-        profile.rosterStatus === 'FORMER' ||
-        profile.rosterStatus === 'RESERVE';
-      if (isReserveOrFormer && !seenCodes.has(code)) {
+    // For current season, also include reserve/former pool entries not already listed
+    if (selectedF1Season === CURRENT_F1_YEAR) {
+      for (const res of F1_RESERVE_DRIVERS_2026) {
+        const code = res.driverCode.toUpperCase();
+        if (seenCodes.has(code)) continue;
         seenCodes.add(code);
-        combined.push({
-          position: combined.length + 1,
-          rank: combined.length + 1,
-          driverId: profile.code || profile.id,
-          driverCode: code,
-          driverName: profile.name,
-          driverNumber: profile.number,
-          nationality: profile.nationality,
-          flagUrl: profile.flagUrl || profile.countryFlagUrl || '',
-          countryFlagUrl: profile.countryFlagUrl || profile.flagUrl,
-          headshotUrl: profile.headshotUrl,
+        reserveRows.push({
+          ...res,
+          position: 0,
+          rank: undefined,
+          isReserve: true,
           status: 'FORMER / RESERVE',
-          rosterStatus: 'RESERVE',
-          constructorName: profile.constructorName,
-          constructorCode: profile.constructorCode,
-          constructorLogo: profile.constructorLogo,
-          constructorColor: profile.constructorColor,
-          points: profile.seasonPoints ?? 0,
-          wins: profile.seasonWins ?? 0,
-          podiums: profile.seasonPodiums ?? 0,
-          poles: profile.seasonPoles ?? 0,
+          rosterStatus: res.rosterStatus === 'FORMER' ? 'FORMER' : 'RESERVE',
         });
+      }
+
+      for (const profile of Object.values(driverCareerCache)) {
+        const code = (profile.code || profile.id).toUpperCase();
+        const isReserveOrFormer =
+          profile.status === 'FORMER / RESERVE' ||
+          profile.rosterStatus === 'FORMER' ||
+          profile.rosterStatus === 'RESERVE';
+        if (isReserveOrFormer && !seenCodes.has(code)) {
+          seenCodes.add(code);
+          reserveRows.push({
+            position: profile.seasonPosition || 0,
+            rank: profile.seasonPosition || undefined,
+            driverId: profile.code || profile.id,
+            driverCode: code,
+            driverName: profile.name,
+            driverNumber: profile.number,
+            nationality: profile.nationality,
+            flagUrl: profile.flagUrl || profile.countryFlagUrl || '',
+            countryFlagUrl: profile.countryFlagUrl || profile.flagUrl,
+            headshotUrl: profile.headshotUrl,
+            isReserve: true,
+            status: 'FORMER / RESERVE',
+            rosterStatus: 'RESERVE',
+            constructorName: profile.constructorName,
+            constructorCode: profile.constructorCode,
+            constructorLogo: profile.constructorLogo,
+            constructorColor: profile.constructorColor,
+            points: profile.seasonPoints ?? 0,
+            wins: profile.seasonWins ?? 0,
+            podiums: profile.seasonPodiums ?? 0,
+            poles: profile.seasonPoles ?? 0,
+          });
+        }
       }
     }
 
-    return rankFuzzyItems(combined, standingsSearch, (d) => [
+    const sortByOfficialRank = (rows: F1DriverStandingRow[]) =>
+      [...rows].sort((a, b) => {
+        const aRank = a.rank ?? a.position;
+        const bRank = b.rank ?? b.position;
+        if (aRank > 0 && bRank > 0) return aRank - bRank;
+        if (aRank > 0) return -1;
+        if (bRank > 0) return 1;
+        return (b.points || 0) - (a.points || 0);
+      });
+
+    const matcher = (d: F1DriverStandingRow) => [
       d.driverName,
       d.driverCode,
       d.constructorName,
       d.constructorCode,
       d.nationality,
-    ]);
-  }, [activeF1Drivers, showReserveDrivers, selectedF1Season, driverCareerCache, standingsSearch]);
+    ];
+
+    return {
+      mainGridDrivers: rankFuzzyItems(sortByOfficialRank(mainRows), standingsSearch, matcher),
+      reserveDrivers: rankFuzzyItems(sortByOfficialRank(reserveRows), standingsSearch, matcher),
+    };
+  }, [activeF1Drivers, selectedF1Season, driverCareerCache, standingsSearch]);
 
   const displayedConstructors = useMemo(
     () =>
@@ -657,17 +700,21 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5">
-              {selectedF1Season === CURRENT_F1_YEAR && (
+              {(reserveDrivers.length > 0 || selectedF1Season === CURRENT_F1_YEAR) && (
                 <button
                   type="button"
                   onClick={() => setShowReserveDrivers((prev) => !prev)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                  data-testid="toggle-reserve-drivers-btn"
+                  aria-pressed={showReserveDrivers}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
                     showReserveDrivers
                       ? 'bg-amber-400/20 border-amber-400 text-amber-300'
                       : 'bg-[#121316] border-[#1E2028] text-[#8E95A5] hover:text-[#F8FAFC]'
                   }`}
                 >
-                  {showReserveDrivers ? 'Hide Reserve' : '+ Reserve'}
+                  {showReserveDrivers
+                    ? 'Hide Reserves'
+                    : `Show Reserves${reserveDrivers.length > 0 ? ` (${reserveDrivers.length})` : ''}`}
                 </button>
               )}
 
@@ -683,7 +730,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
             </div>
           </div>
 
-          {/* Drivers Table */}
+          {/* Drivers Table (Main Grid Only by Default) */}
           <div className="rounded-xl border border-[#1E2028] bg-[#121316] overflow-hidden">
             <div className="px-4 py-2 bg-[#0A0A0C] border-b border-[#1E2028] flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#8E95A5]">
               <span>POS / DRIVER</span>
@@ -693,7 +740,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
               </div>
             </div>
 
-            {displayedDrivers.length === 0 ? (
+            {mainGridDrivers.length === 0 ? (
               <div className="px-4 py-12 text-center space-y-3">
                 <RefreshCw
                   className={`w-5 h-5 mx-auto text-[#8E95A5] ${
@@ -702,25 +749,35 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                 />
                 <div className="space-y-1">
                   <p className="text-xs font-bold text-[#F8FAFC]">
-                    {isLoadingF1 ? 'Syncing...' : 'Standings Unavailable'}
+                    {isLoadingF1
+                      ? 'Syncing...'
+                      : standingsSearch.trim()
+                      ? 'No Matching Main Grid Drivers'
+                      : 'Standings Unavailable'}
                   </p>
                   <p className="text-[11px] text-[#8E95A5]">
                     {isLoadingF1
                       ? `Syncing official ${selectedF1Season} F1 Drivers standings...`
+                      : standingsSearch.trim()
+                      ? showReserveDrivers
+                        ? 'Check the Reserve & Substitute Drivers section below.'
+                        : 'Try toggling Show Reserves to search substitute and reserve drivers.'
                       : `Could not reach live F1 standings feeds for ${selectedF1Season}. Tap below to retry.`}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void loadF1Season(selectedF1Season, true)}
-                  className="px-3 py-1.5 rounded-lg bg-[#181A20] border border-[#1E2028] text-xs font-semibold text-[#F8FAFC] hover:bg-[#1E2028] transition-colors"
-                >
-                  Retry Live Sync
-                </button>
+                {!standingsSearch.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => void loadF1Season(selectedF1Season, true)}
+                    className="px-3 py-1.5 rounded-lg bg-[#181A20] border border-[#1E2028] text-xs font-semibold text-[#F8FAFC] hover:bg-[#1E2028] transition-colors"
+                  >
+                    Retry Live Sync
+                  </button>
+                )}
               </div>
             ) : (
               <div className="divide-y divide-[#1E2028]">
-                {displayedDrivers.map((drv) => {
+                {mainGridDrivers.map((drv) => {
                   const isFollowedTeam = followedTeamCodes.includes(
                     drv.constructorCode
                   );
@@ -777,14 +834,10 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                     getBaselineDriverCareerProfile(drv.driverCode, drv).number ||
                     0;
                   const pos = drv.rank ?? drv.position;
-                  const isReserve =
-                    drv.status === 'FORMER / RESERVE' ||
-                    drv.rosterStatus === 'FORMER' ||
-                    drv.rosterStatus === 'RESERVE';
 
                   return (
                     <button
-                      key={`${selectedF1Season}-${drv.driverId}-${pos}`}
+                      key={`${selectedF1Season}-main-${drv.driverId}-${pos}`}
                       type="button"
                       onClick={() => handleOpenDriverProfile(drv)}
                       className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left transition-colors hover:bg-[#181A20] ${
@@ -793,7 +846,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="w-5 tabular-nums text-xs font-bold text-[#8E95A5]">
-                          {pos}
+                          {pos > 0 ? pos : '—'}
                         </span>
 
                         <span
@@ -833,11 +886,6 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                                 #{number}
                               </span>
                             )}
-                            {isReserve && (
-                              <span className="px-1.5 py-0.2 rounded-md bg-amber-500/20 text-amber-300 text-[9px] font-bold uppercase shrink-0">
-                                RESERVE
-                              </span>
-                            )}
                           </div>
 
                           <div className="flex items-center gap-1.5 text-[11px] text-[#8E95A5]">
@@ -872,6 +920,172 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
               </div>
             )}
           </div>
+
+          {/* Separated Reserve & Substitute Drivers Section (Shown Only When Toggled ON) */}
+          {showReserveDrivers && reserveDrivers.length > 0 && (
+            <div
+              className="rounded-xl border border-amber-500/25 bg-[#121316] overflow-hidden"
+              data-testid="reserve-drivers-section"
+            >
+              <div className="px-4 py-2.5 bg-amber-500/10 border-b border-amber-500/20 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                    Reserve &amp; Substitute Drivers
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-200 text-[10px] font-bold tabular-nums">
+                    {reserveDrivers.length}
+                  </span>
+                </div>
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#8E95A5]">
+                  W / POD · PTS
+                </span>
+              </div>
+
+              <div className="divide-y divide-[#1E2028]">
+                {reserveDrivers.map((drv) => {
+                  const canonicalKey = getCanonicalDriverKey(drv);
+                  const cachedProfile =
+                    driverCareerCache[canonicalKey] ||
+                    driverCareerCache[drv.driverCode] ||
+                    driverCareerCache[drv.driverId];
+                  const isSameDriver = (p?: F1DriverCareerStats): boolean => {
+                    if (!p) return false;
+                    const a = (p.name || '')
+                      .normalize('NFD')
+                      .replace(/[\u0300-\u036f]/g, '')
+                      .toLowerCase()
+                      .trim();
+                    const b = (drv.driverName || '')
+                      .normalize('NFD')
+                      .replace(/[\u0300-\u036f]/g, '')
+                      .toLowerCase()
+                      .trim();
+                    return Boolean(a && b && a === b);
+                  };
+                  const profile =
+                    (isSameDriver(cachedProfile) ? cachedProfile : undefined) ||
+                    (isSameDriver(DRIVER_CAREER_REGISTRY[drv.driverCode])
+                      ? DRIVER_CAREER_REGISTRY[drv.driverCode]
+                      : undefined) ||
+                    (isSameDriver(DRIVER_CAREER_REGISTRY[drv.driverId])
+                      ? DRIVER_CAREER_REGISTRY[drv.driverId]
+                      : undefined);
+                  const safeRowConstructor =
+                    drv.constructorName &&
+                    !/^formula\s*1(\s+(team|constructor))?$/i.test(drv.constructorName.trim())
+                      ? drv.constructorName
+                      : profile?.constructorName ||
+                        getBaselineDriverCareerProfile(drv.driverCode, drv).constructorName ||
+                        '';
+                  const safeConstructorLogo =
+                    drv.constructorCode === 'CAD'
+                      ? F1_LOGOS.CAD
+                      : drv.constructorLogo || profile?.constructorLogo || '';
+                  const headshot = sanitizeDriverHeadshotPrimaryUrl(
+                    drv.headshotUrl || profile?.headshotUrl,
+                    (drv.driverCode || '').toUpperCase(),
+                    drv.driverName
+                  );
+                  const fallbackUrls = buildDriverAvatarFallbackUrls(
+                    drv.driverName,
+                    (drv.driverCode || '').toUpperCase()
+                  );
+                  const number =
+                    (drv.driverNumber && drv.driverNumber > 0 ? drv.driverNumber : 0) ||
+                    (profile?.number && profile.number > 0 ? profile.number : 0) ||
+                    getBaselineDriverCareerProfile(drv.driverCode, drv).number ||
+                    0;
+                  const pos = drv.rank ?? drv.position;
+                  const badgeLabel = pos > 0 && drv.points >= 0 && drv.rosterStatus !== 'FORMER' && drv.gapToLeader !== 'RESERVE'
+                    ? 'SUB'
+                    : 'RESERVE';
+
+                  return (
+                    <button
+                      key={`${selectedF1Season}-res-${drv.driverId}-${drv.driverCode}`}
+                      type="button"
+                      onClick={() => handleOpenDriverProfile(drv)}
+                      className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left transition-colors hover:bg-[#181A20]"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-6 tabular-nums text-[11px] font-bold text-amber-300/90">
+                          {pos > 0 ? `P${pos}` : 'RES'}
+                        </span>
+
+                        <span
+                          className="w-1 h-9 rounded-full shrink-0 opacity-75"
+                          style={{ backgroundColor: drv.constructorColor }}
+                        />
+
+                        <div
+                          className="relative w-8 h-8 rounded-full overflow-hidden bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-end justify-center shrink-0"
+                          style={{ borderBottomColor: drv.constructorColor, borderBottomWidth: '2px' }}
+                        >
+                          <SmartAvatar
+                            name={drv.driverName}
+                            type="f1-driver"
+                            driverIdOrCode={drv.driverCode}
+                            primaryUrl={headshot}
+                            fallbackUrls={fallbackUrls}
+                            fallbackLabel={number > 0 ? `#${number}` : drv.driverCode}
+                            alt={drv.driverName}
+                            className="w-full h-full"
+                            onMinDimensionCheck={(naturalWidth) =>
+                              naturalWidth === 0 || naturalWidth > 100
+                            }
+                          />
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-bold text-[#F8FAFC] truncate">
+                              {drv.driverName}
+                            </span>
+                            {number > 0 && (
+                              <span
+                                className="font-display text-xs font-extrabold italic tabular-nums shrink-0"
+                                style={{ color: drv.constructorColor }}
+                              >
+                                #{number}
+                              </span>
+                            )}
+                            <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[9px] font-bold uppercase shrink-0">
+                              {badgeLabel}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 text-[11px] text-[#8E95A5]">
+                            <OfficialLogo
+                              src={safeConstructorLogo}
+                              alt={safeRowConstructor || drv.constructorName}
+                              size="xs"
+                              fallbackCode={drv.constructorCode}
+                              mediaType="f1-team-logo"
+                            />
+                            <span className="truncate">
+                              {safeRowConstructor || drv.constructorName}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-4 shrink-0 tabular-nums">
+                        <div className="text-right text-xs text-[#8E95A5]">
+                          <span className="text-[#F8FAFC] font-semibold">
+                            {drv.wins}W
+                          </span>{' '}
+                          · {drv.podiums}P
+                        </div>
+                        <div className="min-w-[44px] px-2.5 py-1 rounded-md bg-[#181A20] border border-[#1E2028] text-center text-xs font-bold text-[#F8FAFC]">
+                          {drv.points}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
