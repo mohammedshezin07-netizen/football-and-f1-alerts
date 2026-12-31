@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   CheckCircle2,
@@ -90,6 +90,14 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
   const [selectedDriverModal, setSelectedDriverModal] =
     useState<F1DriverCareerStats | null>(null);
   const [standingsSearch, setStandingsSearch] = useState<string>('');
+  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (isSearchOpen) {
+      window.setTimeout(() => searchInputRef.current?.focus(), 40);
+    }
+  }, [isSearchOpen]);
 
   // Dynamic Football Standings Cache keyed by `${leagueId}_${seasonYear}`
   const [syncedFootballTables, setSyncedFootballTables] = useState<
@@ -477,71 +485,114 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
 
   return (
     <div className="pb-24 space-y-4">
-      {/* Top Category Switcher: F1 Drivers (WDC) | F1 Teams (WCC) | Football Tables */}
+      {/* Top Category Switcher + Collapsible Icon-Only Search */}
       <div className="bg-[#121316] border-b border-[#1E2028] px-4 py-3 space-y-2.5">
-        <div
-          role="tablist"
-          aria-label="Championship Standings Category"
-          className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0A0A0C] border border-[#1E2028]"
-        >
-          {(
-            [
-              { id: 'F1_WDC', label: 'F1 Drivers' },
-              { id: 'F1_WCC', label: 'F1 Teams' },
-              { id: 'FOOTBALL_LEAGUES', label: 'Football Tables' },
-            ] as { id: StandingsPrimaryCategory; label: string }[]
-          ).map((tab) => {
-            const active = category === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setCategory(tab.id)}
-                className={`min-h-[32px] px-2 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                  active
-                    ? tab.id === 'FOOTBALL_LEAGUES'
-                      ? 'bg-emerald-500 text-[#0A0A0C] font-bold'
-                      : 'bg-[#E10600] text-[#F8FAFC] font-bold'
-                    : 'text-[#8E95A5] hover:text-[#F8FAFC]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        <div className="flex items-center gap-1.5">
+          <div
+            role="tablist"
+            aria-label="Championship Standings Category"
+            className="flex-1 grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0A0A0C] border border-[#1E2028]"
+          >
+            {(
+              [
+                { id: 'F1_WDC', label: 'F1 Drivers' },
+                { id: 'F1_WCC', label: 'F1 Teams' },
+                { id: 'FOOTBALL_LEAGUES', label: 'Football' },
+              ] as { id: StandingsPrimaryCategory; label: string }[]
+            ).map((tab) => {
+              const active = category === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setCategory(tab.id)}
+                  className={`min-h-[32px] px-2 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    active
+                      ? tab.id === 'FOOTBALL_LEAGUES'
+                        ? 'bg-emerald-500 text-[#0A0A0C] font-bold'
+                        : 'bg-[#E10600] text-[#F8FAFC] font-bold'
+                      : 'text-[#8E95A5] hover:text-[#F8FAFC]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (isSearchOpen && !standingsSearch.trim()) {
+                setIsSearchOpen(false);
+              } else {
+                setIsSearchOpen((prev) => !prev);
+              }
+            }}
+            data-testid="toggle-standings-search-btn"
+            aria-expanded={isSearchOpen}
+            aria-label={isSearchOpen ? 'Close standings search' : 'Search standings'}
+            className="h-10 w-10 rounded-xl flex items-center justify-center shrink-0 active:scale-[0.95] transition-all cursor-pointer"
+            style={{
+              backgroundColor:
+                isSearchOpen || standingsSearch.trim().length > 0
+                  ? 'var(--accent-primary-soft)'
+                  : 'var(--bg-primary)',
+              border: `1px solid ${
+                isSearchOpen || standingsSearch.trim().length > 0
+                  ? 'var(--accent-primary)'
+                  : 'var(--border-subtle)'
+              }`,
+              color:
+                isSearchOpen || standingsSearch.trim().length > 0
+                  ? 'var(--accent-primary)'
+                  : 'var(--text-muted)',
+            }}
+          >
+            <Search className="w-4 h-4 stroke-[2]" />
+          </button>
         </div>
 
-        {/* Fuzzy Standings Search */}
-        <div className="relative flex items-center">
-          <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 pointer-events-none" />
-          <input
-            type="text"
-            value={standingsSearch}
-            onChange={(e) => setStandingsSearch(e.target.value)}
-            placeholder={
-              category === 'F1_WDC'
-                ? 'Search drivers (e.g., verstapen, ham, lec, ferari)...'
-                : category === 'F1_WCC'
-                ? 'Search constructors (e.g., ferari, mclaren, rbr)...'
-                : 'Search clubs (e.g., man cty, barca, kerala blster)...'
-            }
-            aria-label="Search standings"
-            data-testid="standings-search-input"
-            className="w-full h-9 pl-8 pr-10 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/75 transition-colors"
-          />
-          {standingsSearch.trim().length > 0 && (
+        {(isSearchOpen || standingsSearch.trim().length > 0) && (
+          <div className="relative flex items-center">
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 pointer-events-none" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={standingsSearch}
+              onChange={(e) => setStandingsSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setStandingsSearch('');
+                  setIsSearchOpen(false);
+                }
+              }}
+              placeholder={
+                category === 'F1_WDC'
+                  ? 'Search drivers (e.g., verstapen, yuki, camara)...'
+                  : category === 'F1_WCC'
+                  ? 'Search constructors (e.g., ferari, mclaren, rbr)...'
+                  : 'Search clubs (e.g., man cty, barca, kerala blster)...'
+              }
+              aria-label="Search standings"
+              data-testid="standings-search-input"
+              className="w-full h-9 pl-8 pr-10 rounded-xl bg-[var(--bg-primary)] border border-[var(--accent-primary)] focus:outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/75 transition-colors"
+            />
             <button
               type="button"
-              onClick={() => setStandingsSearch('')}
-              aria-label="Clear standings search"
-              className="absolute right-2 w-6 h-6 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] active:scale-[0.95] transition-all"
+              onClick={() => {
+                setStandingsSearch('');
+                setIsSearchOpen(false);
+              }}
+              aria-label="Clear and close standings search"
+              className="absolute right-2 w-6 h-6 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] active:scale-[0.95] transition-all cursor-pointer"
             >
               <X className="w-3 h-3" />
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* VIEW 1: FORMULA 1 DRIVERS WORLD CHAMPIONSHIP (WDC) */}
@@ -666,8 +717,12 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                     driverCareerCache[drv.driverCode] ||
                     DRIVER_CAREER_REGISTRY[drv.driverId] ||
                     DRIVER_CAREER_REGISTRY[drv.driverCode];
-                  const headshot = drv.headshotUrl || profile?.headshotUrl;
-                  const number = drv.driverNumber ?? profile?.number ?? 0;
+                  const headshot = drv.headshotUrl || profile?.headshotUrl || '';
+                  const number =
+                    (drv.driverNumber && drv.driverNumber > 0 ? drv.driverNumber : 0) ||
+                    (profile?.number && profile.number > 0 ? profile.number : 0) ||
+                    getBaselineDriverCareerProfile(drv.driverCode, drv).number ||
+                    0;
                   const pos = drv.rank ?? drv.position;
                   const isReserve =
                     drv.status === 'FORMER / RESERVE' ||
@@ -694,9 +749,10 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                         />
 
                         <F1DriverAvatar
-                          src={headshot}
-                          name={drv.driverName}
-                          code={drv.driverCode}
+                          headshotUrl={headshot}
+                          driverName={drv.driverName}
+                          driverCode={drv.driverCode}
+                          driverNumber={number}
                           teamColor={drv.constructorColor}
                           size="sm"
                         />

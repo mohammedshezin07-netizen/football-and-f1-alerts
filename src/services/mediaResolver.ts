@@ -19,8 +19,8 @@ export type MediaEntityType =
   | 'football-team-photo'
   | 'league-logo';
 
-const MEDIA_CACHE_KEY = 'apex_media_cache_v3';
-const LEGACY_CACHE_KEYS = ['apex_media_cache_v1', 'apex_media_cache_v2'];
+const MEDIA_CACHE_KEY = 'apex_media_cache_v4';
+const LEGACY_CACHE_KEYS = ['apex_media_cache_v1', 'apex_media_cache_v2', 'apex_media_cache_v3'];
 const FOUND_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 const NOT_FOUND_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours (retries quickly when new assets appear)
 const FETCH_TIMEOUT_MS = 5000;
@@ -359,6 +359,14 @@ export async function resolveEntityMedia(
 
   const rawName = (name || '').trim();
   if (!rawName || rawName.length < 2) return null;
+  // Never query media APIs with a 3-letter code like "CAM" or "HIR" for drivers/players
+  if (
+    (type === 'f1-driver' || type === 'football-player') &&
+    rawName.length <= 3 &&
+    !rawName.includes(' ')
+  ) {
+    return null;
+  }
   const asciiName = stripDiacritics(rawName);
 
   const cached = getCachedEntityMedia(rawName, type);

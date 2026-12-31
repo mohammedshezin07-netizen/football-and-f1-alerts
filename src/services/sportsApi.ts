@@ -3243,19 +3243,20 @@ function buildUpcomingMonthParams(nowMs: number, monthsAhead = 6): string[] {
   return months;
 }
 
-const KEY_CLUB_ESPN_SCHEDULE_IDS: Array<{ code: string; espnId: string }> = [
-  { code: 'MCI', espnId: '382' },
-  { code: 'SAN', espnId: '2674' },
-  { code: 'KBFC', espnId: '17997' },
-  { code: 'RMA', espnId: '86' },
-  { code: 'BAR', espnId: '83' },
-  { code: 'ARS', espnId: '359' },
-  { code: 'LIV', espnId: '364' },
-  { code: 'MUN', espnId: '360' },
-  { code: 'CHE', espnId: '363' },
-  { code: 'BAY', espnId: '132' },
-  { code: 'PSG', espnId: '160' },
-];
+/**
+ * Builds the full-season ESPN team schedule target list dynamically from EVERY
+ * club in OFFICIAL_CLUB_ID_REGISTRY that has a verified espnTeamId (zero 11-club cap!).
+ */
+function getAllRegisteredESPNClubSchedules(): Array<{ code: string; espnId: string }> {
+  const seen = new Set<string>();
+  const list: Array<{ code: string; espnId: string }> = [];
+  for (const reg of Object.values(OFFICIAL_CLUB_ID_REGISTRY)) {
+    if (!reg.espnTeamId || seen.has(reg.espnTeamId)) continue;
+    seen.add(reg.espnTeamId);
+    list.push({ code: reg.officialCode, espnId: reg.espnTeamId });
+  }
+  return list;
+}
 
 async function fetchESPNLeagueScoreboard(
   league: ESPNScoreboardLeagueConfig,
@@ -3515,8 +3516,9 @@ async function fetchESPNFollowedClubsFullSchedule(
   forceRefresh?: boolean
 ): Promise<FootballMatch[]> {
   const nowMs = Date.now();
+  const clubTargets = getAllRegisteredESPNClubSchedules();
   const settled = await Promise.allSettled(
-    KEY_CLUB_ESPN_SCHEDULE_IDS.map(async (club) => {
+    clubTargets.map(async (club) => {
       const raw = await fetchWithResilience<any>(
         `https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${club.espnId}/schedule?fixture=true`,
         {

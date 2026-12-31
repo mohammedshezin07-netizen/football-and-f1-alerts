@@ -418,15 +418,34 @@ export const DriverCareerProfileModal: React.FC<DriverCareerProfileModalProps> =
 
     let cancelled = false;
     setIsSyncingCareer(true);
-    fetchLiveDriverCareerProfile(driver.code || driver.id)
+    fetchLiveDriverCareerProfile(driver.code || driver.id, driver)
       .then((fresh) => {
         if (!cancelled && fresh) {
-          setLiveStats(fresh);
-          onUpdateCachedDriver?.(fresh);
+          // ALWAYS preserve the clicked Standings row's live identity, number, rank, team, flag & photo
+          setLiveStats((prev) => {
+            const base = prev || driver;
+            return {
+              ...fresh,
+              id: base.id,
+              code: base.code,
+              name: base.name && base.name.length > 3 ? base.name : fresh.name,
+              number: base.number > 0 ? base.number : fresh.number,
+              seasonPosition:
+                base.seasonPosition > 0 ? base.seasonPosition : fresh.seasonPosition,
+              seasonPoints: base.seasonPoints ?? fresh.seasonPoints,
+              constructorName: base.constructorName || fresh.constructorName,
+              constructorCode: base.constructorCode || fresh.constructorCode,
+              constructorLogo: base.constructorLogo || fresh.constructorLogo,
+              constructorColor: base.constructorColor || fresh.constructorColor,
+              nationality: base.nationality || fresh.nationality,
+              flagUrl: base.flagUrl || fresh.flagUrl,
+              headshotUrl: base.headshotUrl || fresh.headshotUrl,
+            };
+          });
         }
       })
       .catch(() => {
-        // Keep fallback
+        // Keep live row data
       })
       .finally(() => {
         if (!cancelled) setIsSyncingCareer(false);
@@ -435,7 +454,7 @@ export const DriverCareerProfileModal: React.FC<DriverCareerProfileModalProps> =
     return () => {
       cancelled = true;
     };
-  }, [driver, isOnline, onUpdateCachedDriver]);
+  }, [driver, isOnline]);
 
   if (!liveStats) return null;
 

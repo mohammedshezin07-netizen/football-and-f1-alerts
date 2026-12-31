@@ -304,7 +304,7 @@ export const FULL_2026_F1_DRIVER_STANDINGS: F1DriverStandingRow[] = [
     driverName: 'Liam Lawson',
     driverNumber: 30,
     nationality: 'New Zealand',
-    flagUrl: GP_FLAGS.AU,
+    flagUrl: GP_FLAGS.NZ,
     headshotUrl: F1_DRIVER_HEADSHOTS.LAW,
     ergastDriverId: 'lawson',
     rosterStatus: 'ACTIVE',
@@ -458,7 +458,7 @@ export const FULL_2026_F1_DRIVER_STANDINGS: F1DriverStandingRow[] = [
     driverName: 'Franco Colapinto',
     driverNumber: 43,
     nationality: 'Argentina',
-    flagUrl: GP_FLAGS.BR,
+    flagUrl: GP_FLAGS.AR,
     headshotUrl: F1_DRIVER_HEADSHOTS.COL,
     ergastDriverId: 'colapinto',
     rosterStatus: 'ACTIVE',
@@ -546,7 +546,7 @@ export const FULL_2026_F1_DRIVER_STANDINGS: F1DriverStandingRow[] = [
     driverName: 'Valtteri Bottas',
     driverNumber: 77,
     nationality: 'Finland',
-    flagUrl: GP_FLAGS.DE,
+    flagUrl: GP_FLAGS.FI,
     headshotUrl: F1_DRIVER_HEADSHOTS.BOT,
     ergastDriverId: 'bottas',
     rosterStatus: 'ACTIVE',
@@ -568,7 +568,7 @@ export const FULL_2026_F1_DRIVER_STANDINGS: F1DriverStandingRow[] = [
     driverName: 'Lance Stroll',
     driverNumber: 18,
     nationality: 'Canada',
-    flagUrl: GP_FLAGS.US,
+    flagUrl: GP_FLAGS.CA,
     headshotUrl: F1_DRIVER_HEADSHOTS.STR,
     ergastDriverId: 'stroll',
     rosterStatus: 'ACTIVE',
@@ -621,7 +621,7 @@ export const F1_RESERVE_DRIVERS_2026: F1DriverStandingRow[] = [
     driverName: 'Zhou Guanyu',
     driverNumber: 24,
     nationality: 'China',
-    flagUrl: GP_FLAGS.ES,
+    flagUrl: GP_FLAGS.CN,
     headshotUrl: F1_DRIVER_HEADSHOTS.ZHO,
     ergastDriverId: 'zhou',
     rosterStatus: 'RESERVE',
@@ -645,7 +645,7 @@ export const F1_RESERVE_DRIVERS_2026: F1DriverStandingRow[] = [
     driverName: 'Yuki Tsunoda',
     driverNumber: 22,
     nationality: 'Japan',
-    flagUrl: GP_FLAGS.IT,
+    flagUrl: GP_FLAGS.JP,
     headshotUrl: F1_DRIVER_HEADSHOTS.TSU,
     ergastDriverId: 'tsunoda',
     rosterStatus: 'RESERVE',
@@ -766,7 +766,7 @@ export const F1_RESERVE_DRIVERS_2026: F1DriverStandingRow[] = [
     driverName: 'Kevin Magnussen',
     driverNumber: 20,
     nationality: 'Denmark',
-    flagUrl: GP_FLAGS.DE,
+    flagUrl: GP_FLAGS.DK,
     headshotUrl: F1_DRIVER_HEADSHOTS.MAG,
     ergastDriverId: 'kevin_magnussen',
     rosterStatus: 'RESERVE',
@@ -1481,13 +1481,17 @@ export function getBaselineDriverCareerProfile(
     driverCode: code,
   });
 
+  const natStr = rowOverride?.nationality || matched?.nationality || '';
+  const resolvedFlagUrl =
+    resolveF1CountryFlagUrl(natStr) || rowOverride?.flagUrl || matched?.flagUrl || '';
+
   return {
     id: canonicalId,
     code,
     name,
-    number: rowOverride?.driverNumber ?? matched?.driverNumber ?? 0,
-    nationality: rowOverride?.nationality || matched?.nationality || '',
-    flagUrl: rowOverride?.flagUrl || matched?.flagUrl || '',
+    number: rowOverride?.driverNumber || matched?.driverNumber || 0,
+    nationality: natStr,
+    flagUrl: resolvedFlagUrl,
     headshotUrl: rowOverride?.headshotUrl || matched?.headshotUrl || F1_DRIVER_HEADSHOTS[code] || '',
     ergastDriverId: rowOverride?.ergastDriverId || matched?.ergastDriverId || rowOverride?.driverId || matched?.driverId || code.toLowerCase(),
     status: rowOverride?.status || matched?.status || 'ACTIVE',
@@ -1760,9 +1764,35 @@ export function validateJolpicaRaceResultsSchema(
 }
 
 export async function fetchLiveDriverCareerProfile(
-  driverCodeOrId: string
+  driverCodeOrId: string,
+  liveDriver?: F1DriverCareerStats | null
 ): Promise<F1DriverCareerStats> {
-  const baseline = getBaselineDriverCareerProfile(driverCodeOrId);
+  const baseline = liveDriver
+    ? {
+        ...getBaselineDriverCareerProfile(driverCodeOrId, {
+          driverCode: liveDriver.code,
+          driverName: liveDriver.name,
+          driverId: liveDriver.ergastDriverId || liveDriver.id,
+          driverNumber: liveDriver.number,
+          nationality: liveDriver.nationality,
+          flagUrl: liveDriver.flagUrl,
+          headshotUrl: liveDriver.headshotUrl,
+          constructorName: liveDriver.constructorName,
+          constructorCode: liveDriver.constructorCode,
+          constructorLogo: liveDriver.constructorLogo,
+          constructorColor: liveDriver.constructorColor,
+          position: liveDriver.seasonPosition,
+          points: liveDriver.seasonPoints,
+        }),
+        ...liveDriver,
+        // Never overwrite live valid number/rank/name with 0 or 3-letter code
+        name: liveDriver.name,
+        code: liveDriver.code,
+        number: liveDriver.number || 0,
+        seasonPosition: liveDriver.seasonPosition || 0,
+        seasonPoints: liveDriver.seasonPoints ?? 0,
+      }
+    : getBaselineDriverCareerProfile(driverCodeOrId);
   const ergastId = baseline.ergastDriverId || driverCodeOrId.toLowerCase();
 
   const [standingsJson, resultsJson] = await Promise.all([
