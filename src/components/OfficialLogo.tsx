@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { SmartAvatar } from './SmartAvatar';
+import { MediaEntityType } from '../services/mediaResolver';
 
 interface OfficialLogoProps {
   src: string;
@@ -7,6 +9,7 @@ interface OfficialLogoProps {
   shape?: 'rounded' | 'Flag';
   className?: string;
   fallbackCode?: string;
+  mediaType?: MediaEntityType;
 }
 
 /**
@@ -22,6 +25,7 @@ export const OfficialLogo: React.FC<OfficialLogoProps> = ({
   shape = 'rounded',
   className = '',
   fallbackCode,
+  mediaType,
 }) => {
   const [hasError, setHasError] = useState(false);
 
@@ -118,19 +122,22 @@ export const OfficialLogo: React.FC<OfficialLogoProps> = ({
           <rect x="2" y="4" width="20" height="16" rx="3" fill="#0090FF" />
           <path d="M6 16l6-8 4 8H6zm5-2h3l-1.5-3L11 14z" fill="#FFFFFF" />
         </svg>
-      ) : Boolean(src) && !hasError ? (
-        <img
-          src={src}
-          alt={alt}
-          referrerPolicy="no-referrer"
-          loading="eager"
-          onError={() => setHasError(true)}
-          className="w-full h-full object-contain select-none"
-        />
       ) : (
-        <span className="font-mono text-[9px] font-bold text-[#0D0F12] tracking-tighter leading-none">
-          {initials}
-        </span>
+        <SmartAvatar
+          name={alt}
+          type={
+            mediaType ||
+            (/league|liga|serie|bundesliga|champions|brasileir|isl/i.test(alt)
+              ? 'league-logo'
+              : /ferrari|red bull|mclaren|mercedes|aston martin|alpine|williams|haas|racing bulls|audi|sauber|cadillac|formula 1/i.test(alt)
+              ? 'f1-team-logo'
+              : 'football-club-logo')
+          }
+          primaryUrl={src}
+          fallbackLabel={initials}
+          alt={alt}
+          className="w-full h-full"
+        />
       )}
     </span>
   );

@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { CircuitSvgId, TyreCompound } from '../types/sports';
 import { F1_DRIVER_HEADSHOTS } from '../services/f1AutoSync';
+import { SmartAvatar } from './SmartAvatar';
 
 interface CircuitSvgProps {
   circuitId: CircuitSvgId | string;
@@ -248,8 +249,6 @@ export const F1DriverAvatar: React.FC<{
   size = 'md',
   className = '',
 }) => {
-  const [imgFailed, setImgFailed] = useState(false);
-
   const resolvedCode = (driverCode || code || 'F1').toUpperCase();
   const resolvedName = driverName || name || resolvedCode;
   const candidateSrc = headshotUrl || src || '';
@@ -260,10 +259,6 @@ export const F1DriverAvatar: React.FC<{
     (!isLegacyBrokenUrl && candidateSrc) ||
     F1_DRIVER_HEADSHOTS[resolvedCode] ||
     '';
-
-  useEffect(() => {
-    setImgFailed(false);
-  }, [resolvedSrc]);
 
   const sizeMap = {
     sm: 'w-8 h-8 text-[10px]',
@@ -277,25 +272,17 @@ export const F1DriverAvatar: React.FC<{
       className={`relative rounded-full overflow-hidden bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-end justify-center shrink-0 ${sizeMap[size]} ${className}`}
       style={{ borderBottomColor: teamColor, borderBottomWidth: '2px' }}
     >
-      {resolvedSrc && !imgFailed ? (
-        <img
-          src={resolvedSrc}
-          alt={resolvedName}
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          onLoad={(e) => {
-            if (e.currentTarget.naturalWidth > 0 && e.currentTarget.naturalWidth <= 100) {
-              setImgFailed(true);
-            }
-          }}
-          onError={() => setImgFailed(true)}
-          className="w-full h-full object-cover object-top select-none"
-        />
-      ) : (
-        <div className="w-full h-full flex items-center justify-center font-display font-bold text-[var(--text-primary)] tracking-tight">
-          {driverNumber ? `#${driverNumber}` : resolvedCode}
-        </div>
-      )}
+      <SmartAvatar
+        name={resolvedName}
+        type="f1-driver"
+        primaryUrl={resolvedSrc}
+        fallbackLabel={driverNumber ? `#${driverNumber}` : resolvedCode}
+        alt={resolvedName}
+        className="w-full h-full"
+        onMinDimensionCheck={(naturalWidth) =>
+          naturalWidth === 0 || naturalWidth > 100
+        }
+      />
     </div>
   );
 };
