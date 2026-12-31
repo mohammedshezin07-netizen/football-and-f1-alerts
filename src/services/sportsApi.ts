@@ -814,25 +814,29 @@ export function logDataDiscrepancy(
     discrepancyMemoryLog.length = MAX_DISCREPANCY_LOGS;
   }
 
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem(
-        DISCREPANCY_LOG_STORAGE_KEY,
-        JSON.stringify(discrepancyMemoryLog)
-      );
-    } catch {
-      // Ignore storage quota errors
+  // Skip verbose console spam and synchronous localStorage thrashing for routine unmapped club codes
+  const isRoutineUnmappedClub = fullEntry.category === 'UNKNOWN_TEAM_ID';
+  if (!isRoutineUnmappedClub) {
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(
+          DISCREPANCY_LOG_STORAGE_KEY,
+          JSON.stringify(discrepancyMemoryLog)
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
     }
-  }
 
-  console.info(
-    `[APEX // PITCH DataValidation] [${fullEntry.source}] [${fullEntry.category}] entity=${fullEntry.entityId} field=${fullEntry.field}:`,
-    {
-      apiValue: fullEntry.apiValue,
-      localValue: fullEntry.localValue,
-      resolution: fullEntry.resolution,
-    }
-  );
+    console.info(
+      `[APEX // PITCH DataValidation] [${fullEntry.source}] [${fullEntry.category}] entity=${fullEntry.entityId} field=${fullEntry.field}:`,
+      {
+        apiValue: fullEntry.apiValue,
+        localValue: fullEntry.localValue,
+        resolution: fullEntry.resolution,
+      }
+    );
+  }
 
   return fullEntry;
 }

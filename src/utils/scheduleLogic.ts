@@ -575,15 +575,72 @@ export function matchesTeamSearchQuery(
   return matchesFuzzy(query, [match.competition]);
 }
 
+const IST_OFFSET_MS = 330 * 60 * 1000; // Asia/Kolkata is permanently UTC+05:30 (no DST)
+
+export interface ISTWeekBoundaries {
+  todayStartMs: number;
+  thisMondayStartMs: number;
+  thisSundayEndMs: number;
+  nextMondayStartMs: number;
+  nextSundayEndMs: number;
+}
+
 /**
- * Filters Football matches by timeWindow, sportFilter, selectedTeamCode, and optional searchQuery.
+ * Computes exact Monday 00:00:00.000 -> Sunday 23:59:59.999 IST (`Asia/Kolkata`)
+ * week boundaries dynamically from `nowMs`, handling month & year rollovers safely.
+ */
+export function getISTWeekBoundaries(nowMs: number = Date.now()): ISTWeekBoundaries {
+  const istShifted = new Date(nowMs + IST_OFFSET_MS);
+  const year = istShifted.getUTCFullYear();
+  const month = istShifted.getUTCMonth();
+  const date = istShifted.getUTCDate();
+  const dayOfWeek = istShifted.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+  const daysSinceMonday = (dayOfWeek + 6) % 7;
+
+  const todayStartMs = Date.UTC(year, month, date, 0, 0, 0, 0) - IST_OFFSET_MS;
+  const thisMondayStartMs =
+    Date.UTC(year, month, date - daysSinceMonday, 0, 0, 0, 0) - IST_OFFSET_MS;
+  const thisSundayEndMs =
+    Date.UTC(year, month, date - daysSinceMonday + 6, 23, 59, 59, 999) - IST_OFFSET_MS;
+  const nextMondayStartMs = thisSundayEndMs + 1;
+  const nextSundayEndMs =
+    Date.UTC(year, month, date - daysSinceMonday + 13, 23, 59, 59, 999) - IST_OFFSET_MS;
+
+  return {
+    todayStartMs,
+    thisMondayStartMs,
+    thisSundayEndMs,
+    nextMondayStartMs,
+    nextSundayEndMs,
+  };
+}
+
+/**
+ * Returns the strict dynamic IST calendar bucket for a given UTC ISO timestamp.
+ */
+export function classifyTimestampToISTWindow(
+  startTimeISO: string,
+  nowMs: number = Date.now()
+): 'PAST' | 'THIS_WEEK' | 'NEXT_WEEK' | 'LATER' | 'INVALID' {
+  const startMs = toStrictUTCDate(startTimeISO).getTime();
+  if (Number.isNaN(startMs)) return 'INVALID';
+  const bounds = getISTWeekBoundaries(nowMs);
+  if (startMs < bounds.todayStartMs) return 'PAST';
+  if (startMs <= bounds.thisSundayEndMs) return 'THIS_WEEK';
+  if (startMs >= bounds.nextMondayStartMs && startMs <= bounds.nextSundayEndMs) {
+    return 'NEXT_WEEK';
+  }
+  return 'LATER';
+}
+
+/**
+ * Filters Football matches by strict IST calendar week boundaries, sportFilter,
+ * selectedTeamCode, and optional searchQuery.
  * Ordering rules:
  * - 'PAST_RESULTS': Most recently finished matches FIRST (descending by startTimeISO).
- * - 'THIS_WEEK' / 'NEXT_WEEK': Upcoming & Live matches FIRST (ascending by startTimeISO),
- *   followed by any finished ('FINAL') matches from earlier in the week (descending by startTimeISO).
- * - 'ALL_UPCOMING' (Full Calendar): All fixtures ordered chronologically by date (ascending by startTimeISO).
- * - When `searchQuery` is non-empty, searches across all fixtures for that team so the user immediately sees
- *   every fixture for their searched club (upcoming/live first, then past results).
+ * - 'THIS_WEEK': Strictly live or upcoming fixtures from start of today IST through this Sunday 23:59:59 IST.
+ * - 'NEXT_WEEK': Strictly fixtures from next Monday 00:00:00 IST through next Sunday 23:59:59 IST.
+ * - 'ALL_UPCOMING' (Full Matches): Complete schedule ordered chronologically by date (ascending by startTimeISO).
  */
 export function filterFootballMatches(
   matches: FootballMatch[],
@@ -591,25 +648,52 @@ export function filterFootballMatches(
   sportFilter: SportFilter,
   selectedTeamCode: string | 'ALL_FOLLOWED' | 'ALL_TEAMS',
   followedTeamCodes: string[],
-  searchQuery: string = ''
+  searchQuery: string = '',
+  nowMs: number = Date.now()
 ): FootballMatch[] {
   if (sportFilter === 'F1') return [];
 
   const hasSearchQuery = normalizeSearchText(searchQuery).length > 0;
+  const bounds = getISTWeekBoundaries(nowMs);
 
   const filtered = matches.filter((m) => {
     if (hasSearchQuery) {
       return matchesTeamSearchQuery(m, searchQuery);
     }
 
+    const startMs = toStrictUTCDate(m.startTimeISO).getTime();
+    const hasValidStart = !Number.isNaN(startMs);
     const isFinished =
       m.liveStatus === 'FINAL' || m.timeWindow === 'PAST_RESULTS';
-    const matchesWindow =
-      timeWindow === 'ALL_UPCOMING'
-        ? true
-        : timeWindow === 'PAST_RESULTS'
-        ? isFinished
-        : m.timeWindow === timeWindow;
+    const isLiveNow = m.liveStatus === 'LIVE';
+
+    let matchesWindow = false;
+    if (timeWindow === 'ALL_UPCOMING') {
+      matchesWindow = true;
+    } else if (timeWindow === 'PAST_RESULTS') {
+      matchesWindow = isFinished;
+    } else if (timeWindow === 'THIS_WEEK') {
+      // Strictly today (IST 00:00) through this Sunday 23:59:59.999 IST.
+      // Never bleed matches from next Monday or later into This Week.
+      if (!hasValidStart) {
+        matchesWindow = false;
+      } else if (isLiveNow && startMs <= bounds.thisSundayEndMs) {
+        matchesWindow = true;
+      } else {
+        matchesWindow =
+          !isFinished &&
+          startMs >= bounds.todayStartMs &&
+          startMs <= bounds.thisSundayEndMs;
+      }
+    } else if (timeWindow === 'NEXT_WEEK') {
+      // Strictly next Monday 00:00:00.000 IST through next Sunday 23:59:59.999 IST.
+      // Never bleed matches from this week or beyond next Sunday into Next Week.
+      matchesWindow =
+        hasValidStart &&
+        !isFinished &&
+        startMs >= bounds.nextMondayStartMs &&
+        startMs <= bounds.nextSundayEndMs;
+    }
     if (!matchesWindow) return false;
 
     if (selectedTeamCode === 'ALL_TEAMS') {
@@ -694,7 +778,7 @@ export function filterFootballMatches(
 }
 
 /**
- * Filters Formula 1 weekends by timeWindow, sportFilter, and selectedTeamCode.
+ * Filters Formula 1 weekends by strict IST calendar week boundaries, sportFilter, and selectedTeamCode.
  * Deduplicates by round/id so each race weekend appears at most once.
  */
 export function filterF1Weekends(
@@ -702,7 +786,8 @@ export function filterF1Weekends(
   timeWindow: TimeWindow,
   sportFilter: SportFilter,
   selectedTeamCode: string | 'ALL_FOLLOWED' | 'ALL_TEAMS',
-  f1ConstructorCodes: string[]
+  f1ConstructorCodes: string[],
+  nowMs: number = Date.now()
 ): F1Weekend[] {
   if (sportFilter === 'FOOTBALL') return [];
 
@@ -714,16 +799,47 @@ export function filterF1Weekends(
     return [];
   }
 
+  const bounds = getISTWeekBoundaries(nowMs);
   const seenRounds = new Set<string>();
   return weekends.filter((w) => {
     const isCompleted =
       w.status === 'COMPLETED' || w.timeWindow === 'PAST_RESULTS';
-    const matchesWindow =
-      timeWindow === 'ALL_UPCOMING'
-        ? true
-        : timeWindow === 'PAST_RESULTS'
-        ? isCompleted
-        : w.timeWindow === timeWindow;
+    const sessionTimes = (w.sessions || [])
+      .map((s) => toStrictUTCDate(s.startTimeISO).getTime())
+      .filter((t) => !Number.isNaN(t))
+      .sort((a, b) => a - b);
+    const gpSession = (w.sessions || []).find((s) => s.name === 'Grand Prix');
+    const gpStartMs = gpSession
+      ? toStrictUTCDate(gpSession.startTimeISO).getTime()
+      : sessionTimes[sessionTimes.length - 1] ?? NaN;
+    const hasValidGp = !Number.isNaN(gpStartMs);
+
+    let matchesWindow = false;
+    if (timeWindow === 'ALL_UPCOMING') {
+      matchesWindow = true;
+    } else if (timeWindow === 'PAST_RESULTS') {
+      matchesWindow = isCompleted;
+    } else if (timeWindow === 'THIS_WEEK') {
+      // Include only weekends whose Grand Prix (or active session) falls in [todayStart, thisSundayEnd] IST
+      const overlapsThisWeek = sessionTimes.some(
+        (t) => t >= bounds.todayStartMs && t <= bounds.thisSundayEndMs
+      );
+      matchesWindow =
+        !isCompleted &&
+        hasValidGp &&
+        (overlapsThisWeek ||
+          (gpStartMs >= bounds.todayStartMs && gpStartMs <= bounds.thisSundayEndMs));
+    } else if (timeWindow === 'NEXT_WEEK') {
+      // Strictly next Monday 00:00:00.000 IST through next Sunday 23:59:59.999 IST
+      const overlapsNextWeek = sessionTimes.some(
+        (t) => t >= bounds.nextMondayStartMs && t <= bounds.nextSundayEndMs
+      );
+      matchesWindow =
+        !isCompleted &&
+        hasValidGp &&
+        ((gpStartMs >= bounds.nextMondayStartMs && gpStartMs <= bounds.nextSundayEndMs) ||
+          (overlapsNextWeek && gpStartMs <= bounds.nextSundayEndMs));
+    }
     if (!matchesWindow) return false;
 
     const dedupKey = `${w.seasonYear || 'curr'}-r${w.round}-${w.circuitSvgId}`;

@@ -542,7 +542,7 @@ export default function App() {
     }
     setIsSyncingLiveApi(true);
     try {
-      const [verified, rosterSync, santosSync] = await Promise.all([
+      const [verifiedSettled, rosterSettled, santosSettled] = await Promise.allSettled([
         verifyAndSyncSportsData({
           fallbackMatches: UPCOMING_FOOTBALL_MATCHES,
           fallbackF1Weekends: UPCOMING_F1_WEEKENDS,
@@ -553,34 +553,49 @@ export default function App() {
         fetchSantosFCFixturesAndStandings({ forceRefresh: true }),
       ]);
 
-      setMatches(verified.matches);
-      applyVerifiedLiveFootballUpdate(verified.matches);
-      if (santosSync.footballLeagueTables.some((t) => t.rows.length > 0)) {
+      const verified = verifiedSettled.status === 'fulfilled' ? verifiedSettled.value : null;
+      const rosterSync = rosterSettled.status === 'fulfilled' ? rosterSettled.value : null;
+      const santosSync = santosSettled.status === 'fulfilled' ? santosSettled.value : null;
+
+      if (!verified && !rosterSync && !santosSync) {
+        throw new Error('All upstream sync tasks failed');
+      }
+
+      if (verified) {
+        setMatches(verified.matches);
+        applyVerifiedLiveFootballUpdate(verified.matches);
+        setF1Weekends(verified.f1Weekends);
+        setLiveF1(verified.liveF1);
+        setLiveApiSources(verified.sources);
+        setLastSyncedAtIST(verified.lastVerifiedIST);
+        writeStorage(STORAGE_KEYS.LAST_SYNC_IST, verified.lastVerifiedIST);
+      }
+      if (santosSync && santosSync.footballLeagueTables.some((t) => t.rows.length > 0)) {
         setFootballLeagueTables(santosSync.footballLeagueTables);
-      } else if (verified.footballLeagueTables.some((t) => t.rows.length > 0)) {
+      } else if (verified && verified.footballLeagueTables.some((t) => t.rows.length > 0)) {
         setFootballLeagueTables(verified.footballLeagueTables);
       }
-      setF1Weekends(verified.f1Weekends);
-      setLiveF1(verified.liveF1);
-      setLiveApiSources(verified.sources);
-      setDriverStandings(rosterSync.standings);
-      setConstructorStandings(rosterSync.constructorStandings);
-      if (rosterSync.f1Teams && rosterSync.f1Teams.length > 0) {
-        setDynamicF1Teams(rosterSync.f1Teams);
+      if (rosterSync) {
+        setDriverStandings(rosterSync.standings);
+        setConstructorStandings(rosterSync.constructorStandings);
+        if (rosterSync.f1Teams && rosterSync.f1Teams.length > 0) {
+          setDynamicF1Teams(rosterSync.f1Teams);
+        }
+        setDriverCareerCache((prev) => ({
+          ...prev,
+          ...rosterSync.careerRegistry,
+        }));
+        setRosterTransfers(rosterSync.transferEvents);
       }
-      setDriverCareerCache((prev) => ({
-        ...prev,
-        ...rosterSync.careerRegistry,
-      }));
-      setRosterTransfers(rosterSync.transferEvents);
-      setLastSyncedAtIST(verified.lastVerifiedIST);
-      writeStorage(STORAGE_KEYS.LAST_SYNC_IST, verified.lastVerifiedIST);
 
+      const syncedTime = verified?.lastVerifiedIST || formatISTClock();
       setPushBanner({
         sport: 'FOOTBALL',
         title: 'Schedules & Standings Updated',
-        message: `Synced ${verified.matches.length} Football fixtures & ${verified.f1Weekends.length} Formula 1 race weekends in IST.`,
-        timestampIST: verified.lastVerifiedIST,
+        message: verified
+          ? `Synced ${verified.matches.length} Football fixtures & ${verified.f1Weekends.length} Formula 1 race weekends in IST.`
+          : 'Updated available live sports feeds in IST.',
+        timestampIST: syncedTime,
       });
     } catch {
       setPushBanner({

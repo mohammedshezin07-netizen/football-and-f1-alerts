@@ -274,7 +274,7 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
           driverName: results[0].driverName,
           driverCode: results[0].driverCode,
           lapNumber: Math.max(1, (wknd.laps || 60) - 4),
-          time: results[0].bestLapTime || '1:12.400',
+          time: results[0].bestLapTime || '—',
         },
         gridPenalties: (wknd.gridPenalties || []).map(
           (p) => `${p.driverName || p.driverCode} (${p.driverCode}): ${p.reason}`

@@ -623,7 +623,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                 { id: 'PAST_RESULTS', label: 'Past' },
                 { id: 'THIS_WEEK', label: 'This Week' },
                 { id: 'NEXT_WEEK', label: 'Next Week' },
-                { id: 'ALL_UPCOMING', label: 'Full' },
+                { id: 'ALL_UPCOMING', label: 'Full Matches' },
               ] as const
             ).map((tab) => {
               const active = timeWindow === tab.id;
@@ -1577,15 +1577,19 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
           {matchesByDate.length === 0 ? (
             <div className="bg-[#121316] rounded-xl p-4 border border-[#1E2028] text-center space-y-2">
               <p className="text-xs text-[#8E95A5] font-medium">
-                No scheduled fixtures in this window for the selected filter.
+                {timeWindow === 'THIS_WEEK'
+                  ? 'No fixtures scheduled for this week.'
+                  : timeWindow === 'NEXT_WEEK'
+                  ? 'No fixtures scheduled for next week.'
+                  : 'No scheduled fixtures in this window for the selected filter.'}
               </p>
               {timeWindow !== 'ALL_UPCOMING' && (
                 <button
                   type="button"
                   onClick={() => setTimeWindow('ALL_UPCOMING')}
-                  className="px-3 py-1.5 rounded-lg bg-[#F8FAFC] text-[#0A0A0C] text-xs font-bold"
+                  className="px-3 py-1.5 rounded-lg bg-[#F8FAFC] text-[#0A0A0C] text-xs font-bold cursor-pointer"
                 >
-                  View Full Calendar
+                  View Full Matches
                 </button>
               )}
             </div>
@@ -1910,6 +1914,26 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
 
             {/* OFFICIAL F1 RACE CARDS WITH WHITE TRACK MAPS (SINGLE CARD PER RACE — NO DUPLICATES) */}
             <div className="space-y-2.5">
+              {filteredWeekends.length === 0 && (
+                <div className="bg-[#121316] rounded-xl p-4 border border-[#1E2028] text-center space-y-2">
+                  <p className="text-xs text-[#8E95A5] font-medium">
+                    {timeWindow === 'THIS_WEEK'
+                      ? 'No Formula 1 sessions scheduled for this week.'
+                      : timeWindow === 'NEXT_WEEK'
+                      ? 'No Formula 1 sessions scheduled for next week.'
+                      : 'No Formula 1 weekends found for the selected filter.'}
+                  </p>
+                  {timeWindow !== 'ALL_UPCOMING' && (
+                    <button
+                      type="button"
+                      onClick={() => setTimeWindow('ALL_UPCOMING')}
+                      className="px-3 py-1.5 rounded-lg bg-[#F8FAFC] text-[#0A0A0C] text-xs font-bold cursor-pointer"
+                    >
+                      View Full Matches
+                    </button>
+                  )}
+                </div>
+              )}
               {filteredWeekends.map((wknd) => {
                 const hostLabel =
                   wknd.hostName || wknd.countryName || wknd.city;

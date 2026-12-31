@@ -1275,7 +1275,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
             })}
           </div>
 
-          {/* Football Season Year Selector (2026/27, 2025/26, 2024/25, 2023/24) + Verified Snapshot Badge */}
+          {/* Football Season Year Selector */}
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1 p-1 rounded-xl bg-[#121316] border border-[#1E2028]">
               {FOOTBALL_AVAILABLE_SEASONS.map((s) => {

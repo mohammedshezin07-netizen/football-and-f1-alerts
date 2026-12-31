@@ -1,4 +1,5 @@
 import { CircuitSvgId, F1Session, F1Weekend, FootballMatch } from '../types/sports';
+import { classifyTimestampToISTWindow } from './scheduleLogic';
 import { COMPETITION_LOGOS, FOOTBALL_CLUB_LOGOS, GP_FLAGS } from '../data/logos';
 import {
   evaluateStrictEventStatus,
@@ -395,14 +396,15 @@ export async function syncRealSportsData(
           const lastDate =
             sessions[sessions.length - 1]?.istDateLabel.split(', ')[1] || '03 NOV';
           const raceYear = toStrictUTCDate(gpIso).getUTCFullYear() || new Date(referenceNowMs).getUTCFullYear();
-          const raceStartMs = new Date(gpIso).getTime();
-          const daysUntilRace = (raceStartMs - referenceNowMs) / (24 * 60 * 60 * 1000);
-
+          const raceStartMs = toStrictUTCDate(gpIso).getTime();
+          const istBucket = classifyTimestampToISTWindow(gpIso, referenceNowMs);
           const dynamicTimeWindow: F1Weekend['timeWindow'] =
-            idx === 0 && daysUntilRace <= 7
+            istBucket === 'THIS_WEEK'
               ? 'THIS_WEEK'
-              : daysUntilRace <= 15
+              : istBucket === 'NEXT_WEEK'
               ? 'NEXT_WEEK'
+              : istBucket === 'PAST'
+              ? 'PAST_RESULTS'
               : 'ALL_UPCOMING';
 
           return {

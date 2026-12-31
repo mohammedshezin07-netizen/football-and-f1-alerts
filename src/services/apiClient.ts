@@ -85,8 +85,9 @@ export function isRateLimitRecoveryActive(): boolean {
  * Renders clean, readable times like "1:30 AM" or "7:30 PM" without repeating
  * "IST" or "ASIA/KOLKATA" on every card.
  */
-export const NEUTRAL_CLUB_CREST_FALLBACK =
-  'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ac/No_image_available.svg/240px-No_image_available.svg.png';
+// Empty string lets <SmartAvatar /> / <OfficialLogo /> render a clean inline club monogram
+// instead of a third-party Wikimedia "No image available" placeholder.
+export const NEUTRAL_CLUB_CREST_FALLBACK = '';
 
 /**
  * Ensures any ISO-8601 API timestamp is strictly parsed as UTC (appending 'Z' if missing
@@ -320,9 +321,16 @@ function writePersistentSlice<T>(cacheKey: string, data: T, ttlMs: number): void
   try {
     const raw = window.localStorage.getItem(MASTER_CACHE_KEY);
     const parsed: Record<string, MemoryCacheItem<unknown>> = raw ? JSON.parse(raw) : {};
+    const now = Date.now();
+    // Prune expired cache slices to prevent localStorage quota exhaustion on mobile WebViews
+    for (const k of Object.keys(parsed)) {
+      if (parsed[k] && typeof parsed[k].expiresAt === 'number' && parsed[k].expiresAt < now) {
+        delete parsed[k];
+      }
+    }
     parsed[cacheKey] = {
       data,
-      expiresAt: Date.now() + ttlMs,
+      expiresAt: now + ttlMs,
       cachedAtISO: new Date().toISOString(),
     };
     window.localStorage.setItem(MASTER_CACHE_KEY, JSON.stringify(parsed));
