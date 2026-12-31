@@ -63,6 +63,7 @@ interface TeamsAlertsTabProps {
   matches: FootballMatch[];
   f1Weekends: F1Weekend[];
   onExportAllFollowedICS: () => void;
+  onExportArmedSessionsICS?: () => void;
   isOnline: boolean;
   logoCacheStatus: { cachedCount: number; totalCount: number };
   prefetchCache: Record<string, PrefetchCacheEntry>;
@@ -87,6 +88,7 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
   matches,
   f1Weekends,
   onExportAllFollowedICS,
+  onExportArmedSessionsICS,
   isOnline,
   logoCacheStatus,
   prefetchCache,
@@ -112,6 +114,7 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [clubSearch, setClubSearch] = useState<string>('');
   const [f1Search, setF1Search] = useState<string>('');
+  const [calendarExportMode, setCalendarExportMode] = useState<'SAVED_REMINDERS' | 'FOLLOWED_SCHEDULE'>('SAVED_REMINDERS');
 
   const toggleSection = (id: ExpandableSectionId) => {
     setExpandedSections((prev) => ({
@@ -633,7 +636,7 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
           className="rounded-xl border border-[#1E2028] bg-[#121316] overflow-hidden"
           aria-label="Active Event Reminders"
         >
-          <div className="px-4 py-3 border-b border-[#1E2028] bg-[#181A20] flex items-center justify-between">
+          <div className="px-4 py-3 border-b border-[#1E2028] bg-[#181A20] flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2">
               <Bell className="w-4 h-4 text-amber-400" />
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[#F8FAFC]">
@@ -642,14 +645,27 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
             </div>
 
             {armedAlarms.length > 0 && (
-              <button
-                type="button"
-                onClick={() => onTriggerTestAlarmOverlay(armedAlarms[0])}
-                className="px-2.5 py-1 rounded-md bg-amber-400 text-black text-[11px] font-bold flex items-center gap-1"
-              >
-                <BellRing className="w-3 h-3 stroke-[2]" />
-                <span>Preview Tone</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                {onExportArmedSessionsICS && (
+                  <button
+                    type="button"
+                    data-testid="reminders-quick-export-btn"
+                    onClick={onExportArmedSessionsICS}
+                    className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-[11px] font-bold flex items-center gap-1 active:scale-[0.97] transition-all cursor-pointer"
+                  >
+                    <Download className="w-3 h-3 stroke-[2.2]" />
+                    <span>Export to Calendar</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onTriggerTestAlarmOverlay(armedAlarms[0])}
+                  className="px-2.5 py-1 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 text-[11px] font-bold flex items-center gap-1 active:scale-[0.97] transition-all cursor-pointer"
+                >
+                  <BellRing className="w-3 h-3 stroke-[2]" />
+                  <span>Preview</span>
+                </button>
+              </div>
             )}
           </div>
 
@@ -1009,10 +1025,10 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
         </section>
       )}
 
-      {/* EXPANDED PANEL 6: PERSONALIZED CALENDAR EXPORT (.ICS & GOOGLE CALENDAR) */}
+      {/* EXPANDED PANEL 6: PERSONALIZED CALENDAR EXPORT (SAVED REMINDERS & FOLLOWED SCHEDULE) */}
       {expandedSections.CALENDAR_SYNC && (
         <section
-          className="rounded-xl border border-[#1E2028] bg-[#121316] p-4 space-y-3"
+          className="rounded-2xl border border-[#1E2028] bg-[#121316] p-4 space-y-3"
           aria-label="Calendar Synchronization"
         >
           <div className="flex items-center justify-between">
@@ -1022,45 +1038,156 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
                 Calendar Sync
               </h2>
             </div>
+            <span className="text-[10px] font-semibold text-[#8E95A5] tabular-nums">
+              {armedAlarms.length} Saved
+            </span>
           </div>
 
-          <p className="text-xs text-[#8E95A5] leading-relaxed">
-            Export upcoming fixtures for your {followedTeamCodes.length}{' '}
-            followed Football clubs and Formula 1 sessions to your device
-            calendar.
-          </p>
-
-          <div className="grid grid-cols-2 gap-2">
+          {/* Segmented Selector: My Saved Reminders | Followed Teams Schedule */}
+          <div
+            role="tablist"
+            aria-label="Calendar Export Source"
+            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0A0A0C] border border-[#1E2028]"
+          >
             <button
               type="button"
-              onClick={onExportAllFollowedICS}
-              className="min-h-[44px] px-3 py-2 rounded-xl bg-emerald-400 text-black text-xs font-bold flex items-center justify-center gap-1.5 hover:opacity-95 transition-opacity whitespace-nowrap"
+              role="tab"
+              aria-selected={calendarExportMode === 'SAVED_REMINDERS'}
+              data-testid="calendar-mode-saved-reminders"
+              onClick={() => setCalendarExportMode('SAVED_REMINDERS')}
+              className={`min-h-[32px] px-2 rounded-lg text-[11px] font-bold transition-colors truncate cursor-pointer ${
+                calendarExportMode === 'SAVED_REMINDERS'
+                  ? 'bg-[#181A20] text-[#F8FAFC] shadow-sm'
+                  : 'text-[#8E95A5] hover:text-[#F8FAFC]'
+              }`}
             >
-              <Download className="w-3.5 h-3.5 stroke-[2]" />
-              <span>Download .ICS</span>
+              My Saved Reminders ({armedAlarms.length})
             </button>
-
-            {gcalUrl ? (
-              <a
-                href={gcalUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[44px] px-3 py-2 rounded-xl border border-[#1E2028] bg-[#181A20] text-[#F8FAFC] text-xs font-semibold flex items-center justify-center gap-1.5 hover:border-white/25 transition-colors whitespace-nowrap active:scale-[0.98]"
-              >
-                <ExternalLink className="w-3.5 h-3.5 stroke-[1.5]" />
-                <span>Google Calendar</span>
-              </a>
-            ) : (
-              <button
-                type="button"
-                disabled
-                className="min-h-[44px] px-3 py-2 rounded-xl border border-[#1E2028] bg-[#181A20] text-[#8E95A5] text-xs font-semibold flex items-center justify-center gap-1.5 opacity-60 cursor-not-allowed whitespace-nowrap"
-              >
-                <ExternalLink className="w-3.5 h-3.5 stroke-[1.5]" />
-                <span>Sync Fixtures First</span>
-              </button>
-            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={calendarExportMode === 'FOLLOWED_SCHEDULE'}
+              data-testid="calendar-mode-followed-schedule"
+              onClick={() => setCalendarExportMode('FOLLOWED_SCHEDULE')}
+              className={`min-h-[32px] px-2 rounded-lg text-[11px] font-bold transition-colors truncate cursor-pointer ${
+                calendarExportMode === 'FOLLOWED_SCHEDULE'
+                  ? 'bg-[#181A20] text-[#F8FAFC] shadow-sm'
+                  : 'text-[#8E95A5] hover:text-[#F8FAFC]'
+              }`}
+            >
+              Followed Teams Schedule
+            </button>
           </div>
+
+          {calendarExportMode === 'SAVED_REMINDERS' ? (
+            armedAlarms.length === 0 ? (
+              <div className="space-y-3">
+                <div className="p-4 rounded-xl bg-[#181A20] border border-[#1E2028] text-center text-xs text-[#8E95A5] leading-relaxed">
+                  No saved reminders yet — tap the bell on any match or F1 session to save one.
+                </div>
+                <button
+                  type="button"
+                  disabled
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#181A20] border border-[#1E2028] text-[#8E95A5] text-xs font-semibold flex items-center justify-center gap-1.5 opacity-60 cursor-not-allowed"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download .ICS Bundle</span>
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-[11px] text-[#8E95A5] leading-relaxed">
+                  Exports {armedAlarms.length} saved reminder{armedAlarms.length === 1 ? '' : 's'} with exact UTC timestamps, stable UIDs, and each event&apos;s custom alert lead time.
+                </p>
+
+                <button
+                  type="button"
+                  data-testid="download-saved-reminders-ics-btn"
+                  onClick={() => onExportArmedSessionsICS?.()}
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-emerald-500 text-[#06140F] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 stroke-[2.2]" />
+                  <span>Download .ICS Bundle ({armedAlarms.length})</span>
+                </button>
+
+                <div className="divide-y divide-[#1E2028] rounded-xl border border-[#1E2028] bg-[#181A20]/60 overflow-hidden">
+                  {armedAlarms.map((alarm) => {
+                    const eventGcalUrl = generateGoogleCalendarUrl({
+                      title: alarm.title,
+                      description: `${alarm.subtitle || alarm.customLabel} • Alert: ${alarm.leadTimeMinutes === 0 ? 'At start' : `${alarm.leadTimeMinutes}m before`}`,
+                      location: alarm.subtitle || 'APEX PITCH Schedule',
+                      startTimeISO: alarm.eventStartTimeISO,
+                      durationMinutes: alarm.sport === 'F1' ? 120 : 115,
+                    });
+                    return (
+                      <div
+                        key={`gcal-${alarm.id}`}
+                        className="px-3 py-2.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-[#F8FAFC] truncate">
+                            {alarm.title}
+                          </div>
+                          <div className="text-[10px] text-[#8E95A5] tabular-nums truncate">
+                            {alarm.istTimeLabel} · {alarm.leadTimeMinutes === 0 ? 'At start' : `${alarm.leadTimeMinutes}m alert`}
+                          </div>
+                        </div>
+                        <a
+                          href={eventGcalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1.5 rounded-lg border border-[#1E2028] bg-[#121316] text-[10px] font-bold text-[#F8FAFC] hover:border-emerald-400/50 flex items-center gap-1 shrink-0 whitespace-nowrap active:scale-[0.96] transition-all"
+                        >
+                          <ExternalLink className="w-3 h-3 text-emerald-400" />
+                          <span>Add to GCal</span>
+                        </a>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )
+          ) : (
+            <div className="space-y-3">
+              <p className="text-xs text-[#8E95A5] leading-relaxed">
+                Export upcoming fixtures for your {followedTeamCodes.length}{' '}
+                followed Football clubs and Formula 1 sessions to your device
+                calendar.
+              </p>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={onExportAllFollowedICS}
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-emerald-400 text-black text-xs font-bold flex items-center justify-center gap-1.5 hover:opacity-95 transition-opacity whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 stroke-[2]" />
+                  <span>Download .ICS</span>
+                </button>
+
+                {gcalUrl ? (
+                  <a
+                    href={gcalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[44px] px-3 py-2 rounded-xl border border-[#1E2028] bg-[#181A20] text-[#F8FAFC] text-xs font-semibold flex items-center justify-center gap-1.5 hover:border-white/25 transition-colors whitespace-nowrap active:scale-[0.98]"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 stroke-[1.5]" />
+                    <span>Google Calendar</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="min-h-[44px] px-3 py-2 rounded-xl border border-[#1E2028] bg-[#181A20] text-[#8E95A5] text-xs font-semibold flex items-center justify-center gap-1.5 opacity-60 cursor-not-allowed whitespace-nowrap"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 stroke-[1.5]" />
+                    <span>Sync Fixtures First</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </section>
       )}
     </div>

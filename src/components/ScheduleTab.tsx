@@ -142,8 +142,10 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
 }) => {
   const [timeWindow, setTimeWindow] = useState<TimeWindow>('THIS_WEEK');
   const [sportFilter, setSportFilter] = useState<SportFilter>('ALL');
-  const [selectedTeamCode, setSelectedTeamCode] = useState<string>('ALL_FOLLOWED');
+  const [selectedTeamCode, setSelectedTeamCode] = useState<string>('ALL_TEAMS');
   const [teamSearchQuery, setTeamSearchQuery] = useState<string>('');
+  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [localClashSettings, setLocalClashSettings] =
     useState<ClashDetectorSettings>(DEFAULT_CLASH_SETTINGS);
   const [clashHubExpanded, setClashHubExpanded] = useState<boolean>(false);
@@ -252,14 +254,25 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
     ]
   );
 
-  // If a user unfollows the currently selected single team pill, reset filter to ALL_FOLLOWED
+  // Auto-focus search input when user taps the compact search icon button
+  useEffect(() => {
+    if (isSearchOpen) {
+      window.setTimeout(() => {
+        searchInputRef.current?.focus();
+      }, 40);
+    }
+  }, [isSearchOpen]);
+
+  // Keep quick-filter clubs (MCI, SAN, KBFC) selectable regardless of follow toggle
+  const QUICK_FILTER_CLUB_CODES = new Set(['MCI', 'SAN', 'KBFC']);
   useEffect(() => {
     if (
       selectedTeamCode !== 'ALL_FOLLOWED' &&
       selectedTeamCode !== 'ALL_TEAMS' &&
+      !QUICK_FILTER_CLUB_CODES.has(selectedTeamCode) &&
       !followedTeamCodes.includes(selectedTeamCode)
     ) {
-      setSelectedTeamCode('ALL_FOLLOWED');
+      setSelectedTeamCode('ALL_TEAMS');
     }
   }, [followedTeamCodes, selectedTeamCode]);
 
@@ -570,73 +583,120 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
 
   return (
     <div className="pb-24 space-y-4">
-      {/* Top Filter Controls: Sport & Time Window */}
+      {/* Top Filter Controls: Time Window + Collapsible Search Icon + Minimal Filter Chips */}
       <div className="bg-[#121316] border-b border-[#1E2028] px-4 py-3 space-y-2.5">
-        {/* Time Window Segmented Switcher (4 Tabs including Past Results) */}
-        <div
-          role="tablist"
-          aria-label="Schedule Time Window"
-          className="grid grid-cols-4 bg-[#0A0A0C] p-1 rounded-xl border border-[#1E2028] gap-1"
-        >
-          {(
-            [
-              { id: 'PAST_RESULTS', label: 'Past Results' },
-              { id: 'THIS_WEEK', label: 'This Week' },
-              { id: 'NEXT_WEEK', label: 'Next Week' },
-              { id: 'ALL_UPCOMING', label: 'Full Calendar' },
-            ] as const
-          ).map((tab) => {
-            const active = timeWindow === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setTimeWindow(tab.id)}
-                className={`min-h-[32px] px-1 py-1 text-[10px] min-[380px]:text-[11px] font-semibold rounded-lg transition-colors truncate ${
-                  active
-                    ? 'bg-[#181A20] text-[#F8FAFC] shadow-sm font-bold'
-                    : 'text-[#8E95A5] hover:text-[#F8FAFC]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        <div className="flex items-center gap-1.5">
+          {/* Time Window Segmented Switcher */}
+          <div
+            role="tablist"
+            aria-label="Schedule Time Window"
+            className="flex-1 grid grid-cols-4 bg-[#0A0A0C] p-1 rounded-xl border border-[#1E2028] gap-1"
+          >
+            {(
+              [
+                { id: 'PAST_RESULTS', label: 'Past' },
+                { id: 'THIS_WEEK', label: 'This Week' },
+                { id: 'NEXT_WEEK', label: 'Next Week' },
+                { id: 'ALL_UPCOMING', label: 'Full' },
+              ] as const
+            ).map((tab) => {
+              const active = timeWindow === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setTimeWindow(tab.id)}
+                  className={`min-h-[32px] px-1 py-1 text-[10px] min-[380px]:text-[11px] font-semibold rounded-lg transition-colors truncate cursor-pointer ${
+                    active
+                      ? 'bg-[#181A20] text-[#F8FAFC] shadow-sm font-bold'
+                      : 'text-[#8E95A5] hover:text-[#F8FAFC]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Compact Icon-Only Collapsible Search Trigger */}
+          <button
+            type="button"
+            onClick={() => {
+              if (isSearchOpen && !teamSearchQuery.trim()) {
+                setIsSearchOpen(false);
+              } else {
+                setIsSearchOpen((prev) => !prev);
+              }
+            }}
+            data-testid="toggle-schedule-search-btn"
+            aria-expanded={isSearchOpen}
+            aria-label={isSearchOpen ? 'Close search' : 'Search clubs and Grand Prix'}
+            className="h-10 w-10 rounded-xl flex items-center justify-center shrink-0 active:scale-[0.95] transition-all cursor-pointer"
+            style={{
+              backgroundColor:
+                isSearchOpen || teamSearchQuery.trim().length > 0
+                  ? 'var(--accent-primary-soft)'
+                  : 'var(--bg-primary)',
+              border: `1px solid ${
+                isSearchOpen || teamSearchQuery.trim().length > 0
+                  ? 'var(--accent-primary)'
+                  : 'var(--border-subtle)'
+              }`,
+              color:
+                isSearchOpen || teamSearchQuery.trim().length > 0
+                  ? 'var(--accent-primary)'
+                  : 'var(--text-muted)',
+            }}
+          >
+            <Search className="w-4 h-4 stroke-[2]" />
+          </button>
         </div>
 
-        {/* Universal Fuzzy Search Bar */}
-        <div className="relative flex items-center">
-          <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 pointer-events-none" />
-          <input
-            type="text"
-            value={teamSearchQuery}
-            onChange={(e) => setTeamSearchQuery(e.target.value)}
-            placeholder="Fuzzy search clubs, GPs, or cities (e.g., man cty, barca, singapor)..."
-            aria-label="Search fixtures by team or Grand Prix"
-            data-testid="schedule-team-search-input"
-            className="w-full h-9 pl-8 pr-20 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/75 transition-colors"
-          />
-          {teamSearchQuery.trim().length > 0 && (
+        {/* Expandable Search Input (hidden by default until 🔍 is tapped) */}
+        {(isSearchOpen || teamSearchQuery.trim().length > 0) && (
+          <div className="relative flex items-center">
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 pointer-events-none" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={teamSearchQuery}
+              onChange={(e) => setTeamSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setTeamSearchQuery('');
+                  setIsSearchOpen(false);
+                }
+              }}
+              placeholder="Search club or Grand Prix (e.g., Man City, Santos, KBFC)..."
+              aria-label="Search fixtures by team or Grand Prix"
+              data-testid="schedule-team-search-input"
+              className="w-full h-9 pl-8 pr-20 rounded-xl bg-[var(--bg-primary)] border border-[var(--accent-primary)] focus:outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/75 transition-colors"
+            />
             <div className="absolute right-2 flex items-center gap-1">
-              <span className="px-1.5 py-0.5 rounded-md bg-[var(--accent-primary)]/15 border border-[var(--accent-primary)]/30 text-[10px] font-bold text-[var(--accent-primary)] tabular-nums">
-                {filteredMatches.length + filteredWeekends.length}
-              </span>
+              {teamSearchQuery.trim().length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-[var(--accent-primary)]/15 border border-[var(--accent-primary)]/30 text-[10px] font-bold text-[var(--accent-primary)] tabular-nums">
+                  {filteredMatches.length + filteredWeekends.length}
+                </span>
+              )}
               <button
                 type="button"
-                onClick={() => setTeamSearchQuery('')}
-                aria-label="Clear team search"
+                onClick={() => {
+                  setTeamSearchQuery('');
+                  setIsSearchOpen(false);
+                }}
+                aria-label="Clear and close search"
                 data-testid="clear-team-search-btn"
-                className="w-6 h-6 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] active:scale-[0.95] transition-all"
+                className="w-6 h-6 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] active:scale-[0.95] transition-all cursor-pointer"
               >
                 <X className="w-3 h-3" />
               </button>
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
-        {/* Sport & Favorite Clubs Quick Filter Strip */}
+        {/* Minimal Streamlined Filter Bar (ONLY Sport Filters + Quick Club Chips — no Export Calendar clutter) */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {(
             [
@@ -655,8 +715,11 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                 type="button"
                 onClick={() => {
                   setSportFilter(sport.id);
+                  if (sport.id === 'F1') {
+                    setSelectedTeamCode('ALL_TEAMS');
+                  }
                 }}
-                className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                className={`min-h-[30px] px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 active:scale-[0.97] transition-all cursor-pointer ${
                   active
                     ? sport.id === 'F1'
                       ? 'bg-[#E10600] text-[#F8FAFC]'
@@ -669,29 +732,17 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
             );
           })}
 
-          <button
-            type="button"
-            data-testid="filter-my-favorites-btn"
-            onClick={() =>
-              setSelectedTeamCode((prev) =>
-                prev === 'ALL_FOLLOWED' ? 'ALL_TEAMS' : 'ALL_FOLLOWED'
-              )
-            }
-            className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-              selectedTeamCode === 'ALL_FOLLOWED'
-                ? 'bg-emerald-500 text-[#0A0A0C] font-bold'
-                : 'bg-[#181A20] text-[#8E95A5] hover:text-[#F8FAFC] border border-[#1E2028]'
-            }`}
-          >
-            My Favorites ({followedTeamCodes.length})
-          </button>
+          <span className="h-4 w-[1px] bg-[#1E2028] shrink-0 mx-0.5" />
 
           <button
             type="button"
             data-testid="filter-all-teams-btn"
-            onClick={() => setSelectedTeamCode('ALL_TEAMS')}
-            className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-              selectedTeamCode === 'ALL_TEAMS'
+            onClick={() => {
+              setSelectedTeamCode('ALL_TEAMS');
+              setSportFilter('FOOTBALL');
+            }}
+            className={`min-h-[30px] px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 active:scale-[0.97] transition-all cursor-pointer ${
+              selectedTeamCode === 'ALL_TEAMS' && sportFilter === 'FOOTBALL'
                 ? 'bg-[#F8FAFC] text-[#0A0A0C] font-bold'
                 : 'bg-[#181A20] text-[#8E95A5] hover:text-[#F8FAFC] border border-[#1E2028]'
             }`}
@@ -699,51 +750,44 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
             All Clubs
           </button>
 
-          <button
-            type="button"
-            data-testid="open-export-calendar-modal-btn"
-            onClick={() => setShowExportCalendarModal(true)}
-            className="min-h-[32px] px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors bg-[#181A20] text-[#F8FAFC] border border-[#1E2028] hover:border-emerald-400/50 flex items-center gap-1.5"
-          >
-            <CalendarPlus className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>Export Calendar</span>
-            {armedAlarms.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-md bg-amber-400/20 text-amber-300 text-[10px] font-bold tabular-nums">
-                {armedAlarms.length}
-              </span>
-            )}
-          </button>
-
-          <span className="h-4 w-[1px] bg-[#1E2028] shrink-0 mx-0.5" />
-
-          {followedTeamObjects.map((team) => {
-            const isSelected = selectedTeamCode === team.code;
+          {(
+            [
+              { code: 'MCI', label: 'Man City' },
+              { code: 'SAN', label: 'Santos' },
+              { code: 'KBFC', label: 'KBFC' },
+            ] as const
+          ).map((club) => {
+            const isSelected = selectedTeamCode === club.code;
+            const clubObj = allTeams.find((t) => t.code === club.code);
             return (
               <button
-                key={team.id}
+                key={club.code}
                 type="button"
+                data-testid={`quick-club-${club.code.toLowerCase()}`}
                 onClick={() => {
                   if (isSelected) {
                     setSelectedTeamCode('ALL_TEAMS');
                   } else {
-                    setSelectedTeamCode(team.code);
-                    setSportFilter('ALL');
+                    setSelectedTeamCode(club.code);
+                    setSportFilter('FOOTBALL');
                   }
                 }}
-                aria-label={`Filter by ${team.name}`}
-                className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                aria-pressed={isSelected}
+                className={`min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all cursor-pointer ${
                   isSelected
-                    ? 'bg-[#F8FAFC] text-[#0A0A0C]'
+                    ? 'bg-[#F8FAFC] text-[#0A0A0C] font-bold'
                     : 'bg-[#181A20] text-[#F8FAFC] border border-[#1E2028] hover:border-[#8E95A5]/40'
                 }`}
               >
-                <OfficialLogo
-                  src={team.logoUrl}
-                  alt={team.name}
-                  size="xs"
-                  fallbackCode={team.code}
-                />
-                <span>{team.code}</span>
+                {clubObj?.logoUrl && (
+                  <OfficialLogo
+                    src={clubObj.logoUrl}
+                    alt={club.label}
+                    size="xs"
+                    fallbackCode={club.code}
+                  />
+                )}
+                <span>{club.label}</span>
               </button>
             );
           })}

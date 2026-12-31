@@ -158,9 +158,9 @@ export function damerauLevenshtein(a: string, b: string): number {
 }
 
 function maxAllowedEdits(len: number): number {
-  if (len <= 2) return 0;
-  if (len <= 4) return 1;
-  if (len <= 7) return 2;
+  if (len <= 3) return 0;
+  if (len <= 6) return 1;
+  if (len <= 10) return 2;
   return 3;
 }
 
@@ -214,7 +214,7 @@ function scoreSingleQueryVariant(query: string, rawCandidates: string[]): number
       continue;
     }
 
-    // 5. Multi-token matching (e.g. "man cty" -> ["man", "cty"] against ["manchester", "city"])
+    // 5. Strict Multi-Token Matching: ALL query tokens must match words inside this SINGLE candidate
     if (qTokens.length > 0 && cWords.length > 0) {
       let tokenHits = 0;
       let tokenScoreSum = 0;
@@ -225,11 +225,12 @@ function scoreSingleQueryVariant(query: string, rawCandidates: string[]): number
             bestTok = 1.0;
             break;
           }
-          if (cw.startsWith(qt)) {
+          if (cw.startsWith(qt) && (qTokens.length === 1 || qt.length >= 2)) {
             bestTok = Math.max(bestTok, 0.92);
             continue;
           }
-          if (cw.includes(qt) && qt.length >= 2) {
+          // Only allow interior substring match for single-token queries >= 3 chars
+          if (qTokens.length === 1 && cw.includes(qt) && qt.length >= 3) {
             bestTok = Math.max(bestTok, 0.78);
             continue;
           }
@@ -238,21 +239,22 @@ function scoreSingleQueryVariant(query: string, rawCandidates: string[]): number
             const dist = damerauLevenshtein(qt, cw);
             if (dist <= maxEd) {
               const sim = 1 - dist / Math.max(qt.length, cw.length);
-              if (sim >= 0.58) {
-                bestTok = Math.max(bestTok, 0.72 * sim);
+              // Tight threshold (0.67) prevents unrelated words like "city" matching "united"
+              if (sim >= 0.67) {
+                bestTok = Math.max(bestTok, 0.75 * sim);
               }
             }
           }
-          // Subsequence fallback per word (e.g. "cty" in "city", "blster" in "blasters")
+          // Subsequence fallback for genuine abbreviations ("cty" -> "city", "blster" -> "blasters")
           if (
             bestTok === 0 &&
             qt.length >= 3 &&
             qt.length < cw.length &&
             cw[0] === qt[0] &&
             isOrderedSubsequence(qt, cw) &&
-            qt.length / cw.length >= 0.55
+            qt.length / cw.length >= 0.62
           ) {
-            bestTok = Math.max(bestTok, 0.65);
+            bestTok = Math.max(bestTok, 0.66);
           }
         }
         if (bestTok > 0) {
@@ -263,7 +265,11 @@ function scoreSingleQueryVariant(query: string, rawCandidates: string[]): number
 
       if (tokenHits === qTokens.length) {
         const avg = tokenScoreSum / qTokens.length;
-        bestScore = Math.max(bestScore, Math.round(35 + avg * 30));
+        bestScore = Math.max(bestScore, Math.round(45 + avg * 30));
+        continue;
+      }
+      // Strict: multi-word query failed to match all tokens inside this candidate — skip loose fallback
+      if (qTokens.length >= 2) {
         continue;
       }
     }

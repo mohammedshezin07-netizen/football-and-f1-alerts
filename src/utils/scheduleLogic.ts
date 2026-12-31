@@ -556,19 +556,23 @@ export function matchesTeamSearchQuery(
   const query = normalizeSearchText(rawQuery || '');
   if (!query) return true;
 
-  const homePhrases = buildTeamSearchablePhrases(match.homeTeam);
-  const awayPhrases = buildTeamSearchablePhrases(match.awayTeam);
-  return matchesFuzzy(query, [
+  // Evaluate home team, away team, and competition SEPARATELY so multi-word queries
+  // never falsely match by splitting tokens across opposing clubs.
+  const homeMatch = matchesFuzzy(query, [
     match.homeTeam.name,
     match.homeTeam.code,
+    ...buildTeamSearchablePhrases(match.homeTeam),
+  ]);
+  if (homeMatch) return true;
+
+  const awayMatch = matchesFuzzy(query, [
     match.awayTeam.name,
     match.awayTeam.code,
-    match.competition,
-    match.venue,
-    match.city,
-    ...homePhrases,
-    ...awayPhrases,
+    ...buildTeamSearchablePhrases(match.awayTeam),
   ]);
+  if (awayMatch) return true;
+
+  return matchesFuzzy(query, [match.competition]);
 }
 
 /**

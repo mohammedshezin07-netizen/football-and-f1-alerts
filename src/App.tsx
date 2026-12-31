@@ -215,9 +215,17 @@ export default function App() {
     readStorage(STORAGE_KEYS.FOLLOWED_TEAMS, DEFAULT_FOLLOWED_TEAM_CODES)
   );
 
-  const [armedAlarms, setArmedAlarms] = useState<ArmedAlarm[]>(() =>
-    readStorage(STORAGE_KEYS.ARMED_ALARMS, INITIAL_ARMED_ALARMS)
-  );
+  const [armedAlarms, setArmedAlarms] = useState<ArmedAlarm[]>(() => {
+    const stored = readStorage<ArmedAlarm[]>(STORAGE_KEYS.ARMED_ALARMS, INITIAL_ARMED_ALARMS);
+    const nowMs = Date.now();
+    // Auto-prune expired reminders whose events finished >2 hours ago while keeping all upcoming/live ones
+    return (Array.isArray(stored) ? stored : []).filter((alarm) => {
+      const startMs = Date.parse(alarm.eventStartTimeISO);
+      if (!Number.isFinite(startMs)) return false;
+      const durationMs = (alarm.sport === 'F1' ? 120 : 115) * 60 * 1000;
+      return startMs + durationMs > nowMs - 2 * 60 * 60 * 1000;
+    });
+  });
 
   const [prefetchCache, setPrefetchCache] = useState<
     Record<string, PrefetchCacheEntry>
@@ -983,6 +991,7 @@ export default function App() {
           location: `${matchedFootball.venue}, ${matchedFootball.city}`,
           startTimeISO: matchedFootball.startTimeISO,
           durationMinutes: matchedFootball.durationMinutes,
+          leadTimeMinutes: alarm.leadTimeMinutes,
         };
       }
 
@@ -996,6 +1005,7 @@ export default function App() {
             location: `${wknd.circuitName}, ${wknd.city}`,
             startTimeISO: matchedSession.startTimeISO,
             durationMinutes: matchedSession.durationMinutes,
+            leadTimeMinutes: alarm.leadTimeMinutes,
           };
         }
       }
@@ -1007,6 +1017,7 @@ export default function App() {
         location: alarm.subtitle || 'APEX PITCH Schedule',
         startTimeISO: alarm.eventStartTimeISO,
         durationMinutes: alarm.sport === 'F1' ? 120 : 115,
+        leadTimeMinutes: alarm.leadTimeMinutes,
       };
     });
 
@@ -1281,6 +1292,7 @@ export default function App() {
               matches={matches}
               f1Weekends={f1Weekends}
               onExportAllFollowedICS={handleExportAllFollowedICS}
+              onExportArmedSessionsICS={handleExportArmedSessionsICS}
               isOnline={isOnline}
               logoCacheStatus={logoCacheStatus}
               prefetchCache={prefetchCache}
