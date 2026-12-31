@@ -475,9 +475,16 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
       nationality: row.nationality || profile.nationality,
       flagUrl: row.flagUrl || profile.flagUrl,
       headshotUrl: row.headshotUrl || profile.headshotUrl,
-      constructorName: row.constructorName || profile.constructorName,
+      constructorName:
+        (row.constructorName &&
+        !/^formula\s*1(\s+(team|constructor))?$/i.test(row.constructorName.trim())
+          ? row.constructorName
+          : profile.constructorName) || '',
       constructorCode: row.constructorCode || profile.constructorCode,
-      constructorLogo: row.constructorLogo || profile.constructorLogo,
+      constructorLogo:
+        row.constructorCode === 'CAD'
+          ? F1_LOGOS.CAD
+          : row.constructorLogo || profile.constructorLogo,
       constructorColor: row.constructorColor || profile.constructorColor,
       seasonPosition: row.position,
       seasonPoints: row.points,
@@ -770,6 +777,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                           <SmartAvatar
                             name={drv.driverName}
                             type="f1-driver"
+                            driverIdOrCode={drv.driverCode}
                             primaryUrl={headshot}
                             fallbackLabel={number > 0 ? `#${number}` : drv.driverCode}
                             alt={drv.driverName}

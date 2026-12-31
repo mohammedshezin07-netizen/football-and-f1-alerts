@@ -2593,11 +2593,17 @@ export async function syncF1RosterAndStandings(
           driverCode: code,
           driverName: row.driverName || jd?.fullName || code,
         });
+        // Also fall back to OPENF1_2026_DRIVER_NUMBER_MAP for reserve/test drivers (e.g., HIR #50 Haas)
+        const numMapHit = Object.entries(OPENF1_2026_DRIVER_NUMBER_MAP).find(
+          ([, info]) => info.code.toUpperCase() === code
+        );
+        const mapNumber = numMapHit ? Number(numMapHit[0]) : 0;
+        const mapTeam = numMapHit ? numMapHit[1].team : '';
         const isGenericTeam =
           !row.constructorName || /^formula\s*1(\s+(team|constructor))?$/i.test(row.constructorName.trim());
         const resolvedTeamName = !isGenericTeam
           ? row.constructorName
-          : known.constructorName || '';
+          : known.constructorName || mapTeam || '';
         const resolvedTeamMeta = resolvedTeamName
           ? resolveJolpicaConstructorMeta(resolvedTeamName, resolvedTeamName)
           : null;
@@ -2605,8 +2611,8 @@ export async function syncF1RosterAndStandings(
           ...row,
           position: idx + 1,
           rank: idx + 1,
-          driverName: row.driverName || jd?.fullName || known.name || code,
-          driverNumber: row.driverNumber || jd?.number || known.number || 0,
+          driverName: row.driverName || jd?.fullName || known.name || (numMapHit?.[1].name ?? code),
+          driverNumber: row.driverNumber || jd?.number || known.number || mapNumber || 0,
           constructorName: resolvedTeamMeta?.name || resolvedTeamName || row.constructorName,
           constructorCode: resolvedTeamMeta?.code || row.constructorCode,
           constructorLogo: resolvedTeamMeta?.logo || row.constructorLogo,

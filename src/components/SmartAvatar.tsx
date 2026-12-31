@@ -1,33 +1,34 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   MediaEntityType,
-  getCachedEntityMedia,
-  resolveEntityMedia,
+  getLocalDriverPhotoCandidates,
+  isValidOfficialMediaUrl,
 } from '../services/mediaResolver';
 
 interface SmartAvatarProps {
   name: string;
   type: MediaEntityType;
   primaryUrl?: string;
+  driverIdOrCode?: string;
   fallbackLabel?: string;
   className?: string;
   imgClassName?: string;
   alt?: string;
-  accentColor?: string;
   onMinDimensionCheck?: (naturalWidth: number) => boolean;
 }
 
 /**
- * Universal self-healing media component for drivers, players, clubs, F1 constructors,
- * team photos, and league badges.
- * - Renders `primaryUrl` immediately when valid.
- * - On missing URL or `onError`, automatically resolves via TheSportsDB -> Wikipedia REST API.
- * - Fades in cleanly on load; shows crisp initials/number monogram while loading or when unavailable.
+ * Clean, deterministic avatar & logo component (ZERO web-scraping or photo guessing).
+ * Priority for `f1-driver`:
+ * 1. Local override in `public/drivers/{driverId}.png` / `.webp` / `.jpg`
+ * 2. Verified official OpenF1 `headshot_url` / official Formula 1 Media CDN URL
+ * 3. Crisp theme-matched `#number` / initials monogram badge
  */
 export const SmartAvatar: React.FC<SmartAvatarProps> = ({
   name,
   type,
   primaryUrl,
+  driverIdOrCode,
   fallbackLabel,
   className = '',
   imgClassName = '',
@@ -39,68 +40,31 @@ export const SmartAvatar: React.FC<SmartAvatarProps> = ({
     type === 'football-club-logo' ||
     type === 'league-logo';
 
-  const getInitialUrl = (): string => {
-    if (primaryUrl && primaryUrl.trim()) return primaryUrl.trim();
-    const cached = getCachedEntityMedia(name, type);
-    return cached || '';
-  };
-
-  const [currentSrc, setCurrentSrc] = useState<string>(getInitialUrl);
-  const [loaded, setLoaded] = useState<boolean>(false);
-  const [attemptedFallback, setAttemptedFallback] = useState<boolean>(false);
-  const [exhausted, setExhausted] = useState<boolean>(false);
-
-  // Reset when entity identity or primary URL changes
-  useEffect(() => {
-    const next =
-      primaryUrl && primaryUrl.trim()
-        ? primaryUrl.trim()
-        : getCachedEntityMedia(name, type) || '';
-    setCurrentSrc(next);
-    setLoaded(false);
-    setAttemptedFallback(false);
-    setExhausted(false);
-  }, [name, type, primaryUrl]);
-
-  // Automatically kick off Tier 2 -> Tier 3 lookup when primaryUrl is missing
-  useEffect(() => {
-    if (currentSrc || attemptedFallback || exhausted || !name?.trim()) return;
-    let cancelled = false;
-    setAttemptedFallback(true);
-    void resolveEntityMedia(name, type, undefined, { skipPrimary: true }).then(
-      (resolved) => {
-        if (cancelled) return;
-        if (resolved) {
-          setCurrentSrc(resolved);
-          setLoaded(false);
-        } else {
-          setExhausted(true);
-        }
-      }
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [currentSrc, attemptedFallback, exhausted, name, type]);
-
-  const handleImageError = () => {
-    setLoaded(false);
-    if (!attemptedFallback && name?.trim()) {
-      setAttemptedFallback(true);
-      setCurrentSrc('');
-      void resolveEntityMedia(name, type, undefined, { skipPrimary: true }).then(
-        (resolved) => {
-          if (resolved && resolved !== currentSrc) {
-            setCurrentSrc(resolved);
-          } else {
-            setExhausted(true);
-          }
-        }
-      );
-    } else {
-      setExhausted(true);
-      setCurrentSrc('');
+  const candidates = useMemo<string[]>(() => {
+    const list: string[] = [];
+    if (type === 'f1-driver' && driverIdOrCode) {
+      list.push(...getLocalDriverPhotoCandidates(driverIdOrCode));
     }
+    if (isValidOfficialMediaUrl(primaryUrl)) {
+      list.push(primaryUrl.trim());
+    }
+    return list;
+  }, [type, driverIdOrCode, primaryUrl]);
+
+  const candidatesKey = candidates.join('|');
+  const [idx, setIdx] = useState<number>(0);
+  const [loaded, setLoaded] = useState<boolean>(false);
+
+  useEffect(() => {
+    setIdx(0);
+    setLoaded(false);
+  }, [candidatesKey]);
+
+  const currentSrc = candidates[idx] || '';
+
+  const advanceCandidate = () => {
+    setLoaded(false);
+    setIdx((prev) => prev + 1);
   };
 
   const monogram = (
@@ -123,8 +87,9 @@ export const SmartAvatar: React.FC<SmartAvatarProps> = ({
       className={`relative inline-flex items-center justify-center overflow-hidden ${className}`}
       title={alt || name}
     >
-      {currentSrc && !exhausted ? (
+      {currentSrc ? (
         <img
+          key={currentSrc}
           src={currentSrc}
           alt={alt || name}
           referrerPolicy="no-referrer"
@@ -134,19 +99,19 @@ export const SmartAvatar: React.FC<SmartAvatarProps> = ({
               onMinDimensionCheck &&
               !onMinDimensionCheck(e.currentTarget.naturalWidth)
             ) {
-              handleImageError();
+              advanceCandidate();
               return;
             }
             setLoaded(true);
           }}
-          onError={handleImageError}
-          className={`w-full h-full ${fitClass} transition-opacity duration-200 ${
+          onError={advanceCandidate}
+          className={`w-full h-full ${fitClass} transition-opacity duration-150 ${
             loaded ? 'opacity-100' : 'opacity-0'
           } ${imgClassName}`}
         />
       ) : null}
 
-      {(!currentSrc || !loaded || exhausted) && (
+      {(!currentSrc || !loaded) && (
         <span
           className={`absolute inset-0 flex items-center justify-center font-mono text-[9px] font-bold tracking-tighter leading-none select-none ${
             isLogoType ? 'text-[#0D0F12]' : 'text-[var(--text-primary)]'

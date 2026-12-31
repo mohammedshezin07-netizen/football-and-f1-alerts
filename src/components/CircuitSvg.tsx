@@ -292,6 +292,7 @@ export const F1DriverAvatar: React.FC<{
       <SmartAvatar
         name={resolvedName}
         type="f1-driver"
+        driverIdOrCode={resolvedCode}
         primaryUrl={resolvedSrc}
         fallbackLabel={driverNumber ? `#${driverNumber}` : resolvedCode}
         alt={resolvedName}
