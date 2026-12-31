@@ -46,7 +46,6 @@ export const F1_DRIVER_HEADSHOTS: Record<string, string> = {
   RUS: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/G/GEORUS01_George_Russell/georus01.png',
   ANT: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/K/ANDANT01_Kimi_Antonelli/andant01.png',
   LAW: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/L/LIALAW01_Liam_Lawson/lialaw01.png',
-  LIN: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/I/ISAHAD01_Isack_Hadjar/isahad01.png',
   BOR: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/G/GABBOR01_Gabriel_Bortoleto/gabbor01.png',
   HUL: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/N/NICHUL01_Nico_Hulkenberg/nichul01.png',
   BEA: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/O/OLIBEA01_Oliver_Bearman/olibea01.png',
@@ -71,7 +70,6 @@ export const F1_DRIVER_HEADSHOTS: Record<string, string> = {
   RIC: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/D/DANRIC01_Daniel_Ricciardo/danric01.png',
   KUB: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/R/ROBKUB01_Robert_Kubica/robkub01.png',
   SAR: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/L/LOGSAR01_Logan_Sargeant/logsar01.png',
-  CAM: 'https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/C/CARLEC01_Charles_Leclerc/carlec01.png',
 };
 
 export function buildF1TrackMapCarbonUrl(countryLabel: string): string {
@@ -88,13 +86,11 @@ export function buildF1TrackMapCarbonUrl(countryLabel: string): string {
 }
 
 export function upgradeOpenF1HeadshotUrl(rawUrl: string | undefined, driverCode: string): string {
-  if (F1_DRIVER_HEADSHOTS[driverCode]) {
-    return F1_DRIVER_HEADSHOTS[driverCode];
+  // Prefer live OpenF1 headshot_url FIRST (only fall back to known map when OpenF1 returns null)
+  if (rawUrl && rawUrl.trim().startsWith('http')) {
+    return rawUrl.trim().replace(/\.transform\/1col\/image\.png$/i, '');
   }
-  if (!rawUrl) {
-    return '';
-  }
-  return rawUrl.replace(/\.transform\/1col\/image\.png$/i, '');
+  return F1_DRIVER_HEADSHOTS[driverCode] || '';
 }
 
 /**
@@ -1442,7 +1438,7 @@ export function getBaselineDriverCareerProfile(driverCode: string): F1DriverCare
     number: row.driverNumber,
     nationality: row.nationality,
     flagUrl: row.flagUrl,
-    headshotUrl: row.headshotUrl || F1_DRIVER_HEADSHOTS[row.driverCode] || F1_DRIVER_HEADSHOTS.ANT,
+    headshotUrl: row.headshotUrl || F1_DRIVER_HEADSHOTS[row.driverCode] || '',
     ergastDriverId: row.ergastDriverId || row.driverId,
     status: row.status || (row.rosterStatus === 'RESERVE' || row.rosterStatus === 'FORMER' ? 'FORMER / RESERVE' : 'ACTIVE'),
     rosterStatus: row.rosterStatus || 'ACTIVE',

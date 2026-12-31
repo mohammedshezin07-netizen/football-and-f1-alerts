@@ -1,12 +1,13 @@
 /**
- * Universal 3-Tier Automatic Photo & Logo Resolver for APEX // PITCH.
- * Zero hardcoding: automatically fetches, verifies, and caches missing photos/logos
- * for F1 rookies/drivers, football players, clubs, constructors, team photos & leagues.
+ * Universal 4-Tier Automatic Photo & Logo Resolver (v2) — APEX // PITCH.
+ * Zero hardcoding: automatically resolves diacritic/accented names, rookies, transfers,
+ * newly promoted clubs, rebranded constructors, and leagues.
  *
  * Pipeline:
- * - Tier 1: Primary Live API URL (OpenF1, ESPN, Jolpica)
- * - Tier 2: TheSportsDB Public API (badges, logos, team photos, transparent player cutouts)
- * - Tier 3: Wikipedia / Wikimedia REST API (CORS-safe universal fallback)
+ * - Tier 1: Primary Live API URL (OpenF1 headshot_url, ESPN logos/headshots, Jolpica)
+ * - Tier 2: Wikipedia `pageimages` API (single-call redirect & diacritic-safe)
+ * - Tier 3: TheSportsDB Public API (badges, logos, team photos, transparent cutouts)
+ * - Tier 4: Wikimedia Commons API (fallback for brand-new rookies with no infobox photo yet)
  */
 
 export type MediaEntityType =
@@ -18,34 +19,53 @@ export type MediaEntityType =
   | 'football-team-photo'
   | 'league-logo';
 
-const MEDIA_CACHE_KEY = 'apex_media_cache_v1';
+const MEDIA_CACHE_KEY = 'apex_media_cache_v2';
+const LEGACY_CACHE_KEYS = ['apex_media_cache_v1'];
 const FOUND_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
-const NOT_FOUND_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours (retries next day)
-const FETCH_TIMEOUT_MS = 4500;
+const NOT_FOUND_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours (retries quickly when new assets appear)
+const FETCH_TIMEOUT_MS = 5000;
 const NOT_FOUND_SENTINEL = '__NOT_FOUND__';
 
 interface MediaCacheEntry {
   url: string;
   cachedAtMs: number;
-  source: 'thesportsdb' | 'wikipedia' | 'not_found';
+  source: 'wikipedia' | 'thesportsdb' | 'commons' | 'not_found';
 }
 
 type MediaCacheStore = Record<string, MediaCacheEntry>;
 
 const inFlightRequests = new Map<string, Promise<string | null>>();
 let memoryCache: MediaCacheStore | null = null;
+let legacyPurged = false;
+
+function stripDiacritics(raw: string): string {
+  return (raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
 
 function normalizeKey(name: string, type: MediaEntityType): string {
-  const clean = (name || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
+  const clean = stripDiacritics(name)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
   return `${type}::${clean}`;
 }
 
+function purgeLegacyMediaCaches(): void {
+  if (legacyPurged || typeof window === 'undefined') return;
+  legacyPurged = true;
+  try {
+    for (const k of LEGACY_CACHE_KEYS) {
+      window.localStorage.removeItem(k);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 function loadCache(): MediaCacheStore {
+  purgeLegacyMediaCaches();
   if (memoryCache) return memoryCache;
   if (typeof window === 'undefined') {
     memoryCache = {};
@@ -70,7 +90,6 @@ function saveCache(store: MediaCacheStore): void {
   memoryCache = store;
   if (typeof window === 'undefined') return;
   try {
-    // Keep cache compact (prune expired entries if store grows large)
     const keys = Object.keys(store);
     if (keys.length > 500) {
       const now = Date.now();
@@ -84,7 +103,7 @@ function saveCache(store: MediaCacheStore): void {
     }
     window.localStorage.setItem(MEDIA_CACHE_KEY, JSON.stringify(store));
   } catch {
-    // Ignore storage quota errors
+    // Ignore quota errors
   }
 }
 
@@ -92,6 +111,7 @@ function isUsableUrl(url?: string | null): url is string {
   if (!url || typeof url !== 'string') return false;
   const trimmed = url.trim();
   if (!trimmed) return false;
+  if (/No_image_available|Commons-logo|Flag_of_|Disambig/i.test(trimmed)) return false;
   return (
     trimmed.startsWith('https://') ||
     trimmed.startsWith('http://') ||
@@ -100,7 +120,8 @@ function isUsableUrl(url?: string | null): url is string {
 }
 
 /**
- * Reads a non-expired resolved URL synchronously from cache (returns undefined if missing/expired, null if cached not_found).
+ * Reads a non-expired resolved URL synchronously from `apex_media_cache_v2`.
+ * Returns `undefined` if missing/expired, `null` if cached genuine `not_found`.
  */
 export function getCachedEntityMedia(
   name: string,
@@ -119,7 +140,15 @@ export function getCachedEntityMedia(
   return entry.url === NOT_FOUND_SENTINEL ? null : entry.url;
 }
 
-async function fetchJsonWithTimeout<T>(url: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<T | null> {
+interface FetchResult<T> {
+  ok: boolean;
+  data: T | null;
+}
+
+async function fetchJsonWithStatus<T>(
+  url: string,
+  timeoutMs = FETCH_TIMEOUT_MS
+): Promise<FetchResult<T>> {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
@@ -127,53 +156,123 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs = FETCH_TIMEOUT_MS
       signal: controller?.signal,
       headers: { Accept: 'application/json' },
     });
-    if (!res.ok) return null;
+    if (!res.ok) return { ok: false, data: null };
     const ct = res.headers.get('content-type') || '';
-    if (!ct.includes('json')) return null;
-    return (await res.json()) as T;
+    if (!ct.includes('json')) return { ok: false, data: null };
+    return { ok: true, data: (await res.json()) as T };
   } catch {
-    return null;
+    return { ok: false, data: null };
   } finally {
     if (timer) clearTimeout(timer);
   }
 }
 
+function buildWikipediaSearchQuery(name: string, type: MediaEntityType): string {
+  switch (type) {
+    case 'f1-driver':
+      return `${name} Formula One OR racing driver`;
+    case 'f1-team-logo':
+    case 'f1-team-photo':
+      return `${name} Formula One`;
+    case 'football-player':
+      return `${name} footballer`;
+    case 'football-club-logo':
+    case 'football-team-photo':
+      return `${name} F.C.`;
+    case 'league-logo':
+      return `${name} football league`;
+    default:
+      return name;
+  }
+}
+
 /**
- * Tier 2: TheSportsDB Public API (best for badges, logos, team fanart & transparent player cutouts).
+ * Tier 2: Wikipedia `pageimages` API (single-call, redirect & diacritic safe).
+ */
+async function resolveFromWikipediaPageImages(
+  rawName: string,
+  asciiName: string,
+  type: MediaEntityType
+): Promise<{ ok: boolean; url: string | null }> {
+  const queries = [buildWikipediaSearchQuery(rawName, type)];
+  if (asciiName.toLowerCase() !== rawName.toLowerCase()) {
+    queries.push(buildWikipediaSearchQuery(asciiName, type));
+  }
+
+  let anyOk = false;
+  const targetNorm = stripDiacritics(rawName).toLowerCase().trim();
+
+  for (const q of queries) {
+    const apiUrl =
+      `https://en.wikipedia.org/w/api.php?action=query&generator=search` +
+      `&gsrsearch=${encodeURIComponent(q)}&gsrlimit=4` +
+      `&prop=pageimages&pithumbsize=400&piprop=thumbnail&redirects=1&format=json&origin=*`;
+
+    const res = await fetchJsonWithStatus<{
+      query?: {
+        pages?: Record<string, { title?: string; index?: number; thumbnail?: { source?: string } }>;
+      };
+    }>(apiUrl);
+
+    if (!res.ok) continue;
+    anyOk = true;
+
+    const pages = Object.values(res.data?.query?.pages || {}).sort(
+      (a, b) => (a.index ?? 99) - (b.index ?? 99)
+    );
+
+    // Strongly prefer the page whose normalized title matches the target entity name directly
+    const exactMatch = pages.find((p) => {
+      const tNorm = stripDiacritics(p.title || '').toLowerCase();
+      return isUsableUrl(p.thumbnail?.source) && (tNorm === targetNorm || tNorm.includes(targetNorm));
+    });
+    if (exactMatch?.thumbnail?.source) {
+      return { ok: true, url: exactMatch.thumbnail.source };
+    }
+
+    const firstWithThumb = pages.find((p) => isUsableUrl(p.thumbnail?.source));
+    if (firstWithThumb?.thumbnail?.source) {
+      return { ok: true, url: firstWithThumb.thumbnail.source };
+    }
+  }
+
+  return { ok: anyOk, url: null };
+}
+
+/**
+ * Tier 3: TheSportsDB Public API (uses diacritic-stripped ASCII name).
  */
 async function resolveFromTheSportsDB(
-  name: string,
+  asciiName: string,
   type: MediaEntityType
-): Promise<string | null> {
-  const encoded = encodeURIComponent(name.trim());
+): Promise<{ ok: boolean; url: string | null }> {
+  const encoded = encodeURIComponent(asciiName.trim());
 
   if (type === 'f1-driver' || type === 'football-player') {
-    const data = await fetchJsonWithTimeout<{ player?: Array<Record<string, string | null>> | null }>(
+    const res = await fetchJsonWithStatus<{ player?: Array<Record<string, string | null>> | null }>(
       `https://www.thesportsdb.com/api/v1/json/3/searchplayers.php?p=${encoded}`
     );
-    const players = Array.isArray(data?.player) ? data.player : [];
-    const targetLower = name.trim().toLowerCase();
+    if (!res.ok) return { ok: false, url: null };
+    const players = Array.isArray(res.data?.player) ? res.data.player : [];
+    const targetLower = asciiName.trim().toLowerCase();
     const match =
       players.find((p) => {
         const sport = (p.strSport || '').toLowerCase();
         if (type === 'f1-driver') return sport.includes('motor') || sport.includes('racing') || sport.includes('formula');
         return sport.includes('soccer') || sport.includes('football');
       }) ||
-      players.find((p) => (p.strPlayer || '').toLowerCase().includes(targetLower)) ||
+      players.find((p) => stripDiacritics(p.strPlayer || '').toLowerCase().includes(targetLower)) ||
       players[0];
 
-    if (!match) return null;
-    const candidate = match.strCutout || match.strThumb || match.strRender;
-    return isUsableUrl(candidate) ? candidate : null;
+    const candidate = match?.strCutout || match?.strThumb || match?.strRender;
+    return { ok: true, url: isUsableUrl(candidate) ? candidate : null };
   }
 
-  // Clubs, F1 teams, team photos & leagues
-  const data = await fetchJsonWithTimeout<{ teams?: Array<Record<string, string | null>> | null }>(
+  const res = await fetchJsonWithStatus<{ teams?: Array<Record<string, string | null>> | null }>(
     `https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=${encoded}`
   );
-  const teams = Array.isArray(data?.teams) ? data.teams : [];
-  if (teams.length === 0) return null;
-
+  if (!res.ok) return { ok: false, url: null };
+  const teams = Array.isArray(res.data?.teams) ? res.data.teams : [];
   const match =
     teams.find((t) => {
       const sport = (t.strSport || '').toLowerCase();
@@ -183,87 +282,53 @@ async function resolveFromTheSportsDB(
       return sport.includes('soccer') || sport.includes('football');
     }) || teams[0];
 
-  if (!match) return null;
+  if (!match) return { ok: true, url: null };
   if (type === 'football-team-photo' || type === 'f1-team-photo') {
     const photo = match.strTeamFanart1 || match.strEquipment || match.strBanner || match.strTeamFanart2;
-    return isUsableUrl(photo) ? photo : null;
+    return { ok: true, url: isUsableUrl(photo) ? photo : null };
   }
   const logo = match.strBadge || match.strLogo;
-  return isUsableUrl(logo) ? logo : null;
-}
-
-function buildWikipediaQuery(name: string, type: MediaEntityType): string {
-  const clean = name.trim();
-  switch (type) {
-    case 'f1-driver':
-      return `"${clean}" racing driver`;
-    case 'f1-team-logo':
-    case 'f1-team-photo':
-      return `"${clean}" Formula One`;
-    case 'football-player':
-      return `"${clean}" footballer`;
-    case 'football-club-logo':
-    case 'football-team-photo':
-      return `"${clean}" F.C.`;
-    case 'league-logo':
-      return `"${clean}" football league`;
-    default:
-      return clean;
-  }
+  return { ok: true, url: isUsableUrl(logo) ? logo : null };
 }
 
 /**
- * Tier 3: Wikipedia / Wikimedia REST API (free, CORS-safe universal fallback).
+ * Tier 4: Wikimedia Commons dynamic fallback for brand-new rookies without a Wikipedia infobox photo yet.
  */
-async function resolveFromWikipedia(
-  name: string,
+async function resolveFromWikimediaCommons(
+  asciiName: string,
   type: MediaEntityType
-): Promise<string | null> {
-  const contextualQuery = encodeURIComponent(buildWikipediaQuery(name, type));
-  const searchRes = await fetchJsonWithTimeout<{
-    query?: { search?: Array<{ title?: string }> };
-  }>(
-    `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${contextualQuery}&format=json&origin=*&srlimit=3`
-  );
+): Promise<{ ok: boolean; url: string | null }> {
+  const sportTerms =
+    type === 'f1-driver'
+      ? 'racing OR F1 OR F2 OR F3'
+      : type.startsWith('f1')
+      ? 'Formula One OR F1'
+      : 'football OR soccer';
+  const query = `${asciiName.trim()} ${sportTerms}`;
+  const url =
+    `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6` +
+    `&gsrsearch=${encodeURIComponent(query)}&gsrlimit=3` +
+    `&prop=imageinfo&iiprop=url&iiurlwidth=400&format=json&origin=*`;
 
-  let titles = (searchRes?.query?.search || [])
-    .map((s) => s.title)
-    .filter((t): t is string => Boolean(t));
+  const res = await fetchJsonWithStatus<{
+    query?: { pages?: Record<string, { imageinfo?: Array<{ thumburl?: string; url?: string }> }> };
+  }>(url);
 
-  // Unquoted fallback search when strict quoted query yields nothing (e.g., new rookie diacritics)
-  if (titles.length === 0) {
-    const broadQuery = encodeURIComponent(
-      `${name.trim()} ${type.startsWith('f1') ? 'racing' : 'football'}`
-    );
-    const broadRes = await fetchJsonWithTimeout<{
-      query?: { search?: Array<{ title?: string }> };
-    }>(
-      `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${broadQuery}&format=json&origin=*&srlimit=2`
-    );
-    titles = (broadRes?.query?.search || [])
-      .map((s) => s.title)
-      .filter((t): t is string => Boolean(t));
-  }
-
-  for (const title of titles.slice(0, 2)) {
-    const summary = await fetchJsonWithTimeout<{
-      thumbnail?: { source?: string };
-      originalimage?: { source?: string };
-    }>(
-      `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`
-    );
-    const imgUrl = summary?.thumbnail?.source || summary?.originalimage?.source;
-    if (isUsableUrl(imgUrl) && !/No_image_available|Commons-logo|Flag_of_/i.test(imgUrl)) {
-      return imgUrl;
+  if (!res.ok) return { ok: false, url: null };
+  const pages = Object.values(res.data?.query?.pages || {});
+  for (const p of pages) {
+    const img = p.imageinfo?.[0]?.thumburl || p.imageinfo?.[0]?.url;
+    if (isUsableUrl(img)) {
+      return { ok: true, url: img };
     }
   }
-  return null;
+  return { ok: true, url: null };
 }
 
 /**
- * Resolves the best real photo or logo URL for any sports entity across 3 tiers:
- * Tier 1 (Primary API URL) -> Tier 2 (TheSportsDB) -> Tier 3 (Wikipedia REST API).
- * Results are cached in `localStorage` (`apex_media_cache_v1`) with 14d TTL (24h for not_found).
+ * Resolves the best real photo or logo URL across 4 tiers:
+ * Tier 1 (Primary API URL) -> Tier 2 (Wikipedia pageimages) -> Tier 3 (TheSportsDB) -> Tier 4 (Wikimedia Commons).
+ * Never caches transient network/CORS failures as `not_found`.
  */
 export async function resolveEntityMedia(
   name: string,
@@ -275,15 +340,16 @@ export async function resolveEntityMedia(
     return primaryUrl.trim();
   }
 
-  const trimmedName = (name || '').trim();
-  if (!trimmedName || trimmedName.length < 2) return null;
+  const rawName = (name || '').trim();
+  if (!rawName || rawName.length < 2) return null;
+  const asciiName = stripDiacritics(rawName);
 
-  const cached = getCachedEntityMedia(trimmedName, type);
+  const cached = getCachedEntityMedia(rawName, type);
   if (cached !== undefined) {
     return cached;
   }
 
-  const key = normalizeKey(trimmedName, type);
+  const key = normalizeKey(rawName, type);
   const existingInFlight = inFlightRequests.get(key);
   if (existingInFlight) {
     return existingInFlight;
@@ -291,32 +357,44 @@ export async function resolveEntityMedia(
 
   const task = (async (): Promise<string | null> => {
     try {
-      // Tier 2: TheSportsDB
-      const sdbUrl = await resolveFromTheSportsDB(trimmedName, type);
-      if (sdbUrl) {
+      // Tier 2: Wikipedia pageimages (single-call, redirect & diacritic safe)
+      const wiki = await resolveFromWikipediaPageImages(rawName, asciiName, type);
+      if (wiki.url) {
         const store = loadCache();
-        store[key] = { url: sdbUrl, cachedAtMs: Date.now(), source: 'thesportsdb' };
+        store[key] = { url: wiki.url, cachedAtMs: Date.now(), source: 'wikipedia' };
         saveCache(store);
-        return sdbUrl;
+        return wiki.url;
       }
 
-      // Tier 3: Wikipedia / Wikimedia REST API
-      const wikiUrl = await resolveFromWikipedia(trimmedName, type);
-      if (wikiUrl) {
+      // Tier 3: TheSportsDB Public API
+      const sdb = await resolveFromTheSportsDB(asciiName, type);
+      if (sdb.url) {
         const store = loadCache();
-        store[key] = { url: wikiUrl, cachedAtMs: Date.now(), source: 'wikipedia' };
+        store[key] = { url: sdb.url, cachedAtMs: Date.now(), source: 'thesportsdb' };
         saveCache(store);
-        return wikiUrl;
+        return sdb.url;
       }
 
-      // Cache miss for 24h so newly announced rookies / clubs retry tomorrow
-      const store = loadCache();
-      store[key] = {
-        url: NOT_FOUND_SENTINEL,
-        cachedAtMs: Date.now(),
-        source: 'not_found',
-      };
-      saveCache(store);
+      // Tier 4: Wikimedia Commons dynamic fallback
+      const commons = await resolveFromWikimediaCommons(asciiName, type);
+      if (commons.url) {
+        const store = loadCache();
+        store[key] = { url: commons.url, cachedAtMs: Date.now(), source: 'commons' };
+        saveCache(store);
+        return commons.url;
+      }
+
+      // ONLY cache `not_found` (6h TTL) if all upstream endpoints responded cleanly with no transient failures
+      if (wiki.ok && sdb.ok && commons.ok) {
+        const store = loadCache();
+        store[key] = {
+          url: NOT_FOUND_SENTINEL,
+          cachedAtMs: Date.now(),
+          source: 'not_found',
+        };
+        saveCache(store);
+      }
+
       return null;
     } finally {
       inFlightRequests.delete(key);
