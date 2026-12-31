@@ -31,9 +31,10 @@ import {
 } from '../services/f1AutoSync';
 import { fetchESPNLeagueStandings } from '../services/sportsApi';
 import { OfficialLogo } from './OfficialLogo';
-import { F1DriverAvatar } from './CircuitSvg';
+import { F1DriverAvatar, sanitizeDriverHeadshotPrimaryUrl } from './CircuitSvg';
 import { DriverCareerProfileModal } from './AlarmModalAndDrawers';
 import { F1_LOGOS } from '../data/logos';
+import { SmartAvatar } from './SmartAvatar';
 import { rankFuzzyItems } from '../utils/fuzzySearch';
 
 type StandingsPrimaryCategory = 'F1_WDC' | 'F1_WCC' | 'FOOTBALL_LEAGUES';
@@ -717,7 +718,21 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                     driverCareerCache[drv.driverCode] ||
                     DRIVER_CAREER_REGISTRY[drv.driverId] ||
                     DRIVER_CAREER_REGISTRY[drv.driverCode];
-                  const headshot = drv.headshotUrl || profile?.headshotUrl || '';
+                  const safeRowConstructor =
+                    drv.constructorName &&
+                    !/^formula\s*1(\s+(team|constructor))?$/i.test(drv.constructorName.trim())
+                      ? drv.constructorName
+                      : profile?.constructorName ||
+                        getBaselineDriverCareerProfile(drv.driverCode, drv).constructorName ||
+                        '';
+                  const safeConstructorLogo =
+                    drv.constructorCode === 'CAD'
+                      ? F1_LOGOS.CAD
+                      : drv.constructorLogo || profile?.constructorLogo || '';
+                  const headshot = sanitizeDriverHeadshotPrimaryUrl(
+                    drv.headshotUrl || profile?.headshotUrl,
+                    (drv.driverCode || '').toUpperCase()
+                  );
                   const number =
                     (drv.driverNumber && drv.driverNumber > 0 ? drv.driverNumber : 0) ||
                     (profile?.number && profile.number > 0 ? profile.number : 0) ||
@@ -748,14 +763,22 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                           style={{ backgroundColor: drv.constructorColor }}
                         />
 
-                        <F1DriverAvatar
-                          headshotUrl={headshot}
-                          driverName={drv.driverName}
-                          driverCode={drv.driverCode}
-                          driverNumber={number}
-                          teamColor={drv.constructorColor}
-                          size="sm"
-                        />
+                        <div
+                          className="relative w-8 h-8 rounded-full overflow-hidden bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-end justify-center shrink-0"
+                          style={{ borderBottomColor: drv.constructorColor, borderBottomWidth: '2px' }}
+                        >
+                          <SmartAvatar
+                            name={drv.driverName}
+                            type="f1-driver"
+                            primaryUrl={headshot}
+                            fallbackLabel={number > 0 ? `#${number}` : drv.driverCode}
+                            alt={drv.driverName}
+                            className="w-full h-full"
+                            onMinDimensionCheck={(naturalWidth) =>
+                              naturalWidth === 0 || naturalWidth > 100
+                            }
+                          />
+                        </div>
 
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
@@ -779,13 +802,14 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
 
                           <div className="flex items-center gap-1.5 text-[11px] text-[#8E95A5]">
                             <OfficialLogo
-                              src={drv.constructorLogo}
-                              alt={drv.constructorName}
+                              src={safeConstructorLogo}
+                              alt={safeRowConstructor || drv.constructorName}
                               size="xs"
                               fallbackCode={drv.constructorCode}
+                              mediaType="f1-team-logo"
                             />
                             <span className="truncate">
-                              {drv.constructorName}
+                              {safeRowConstructor || drv.constructorName}
                             </span>
                           </div>
                         </div>

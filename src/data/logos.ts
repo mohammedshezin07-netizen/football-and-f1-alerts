@@ -127,6 +127,7 @@ export const F1_LOGOS = {
   VCARB: 'https://cdn.simpleicons.org/redbull/6692FF',
   WIL: 'https://cdn.simpleicons.org/f1/64C4FF',
   SAU: 'https://cdn.simpleicons.org/audi/52E252',
+  CAD: 'https://cdn.simpleicons.org/cadillac/D4AF37',
 } as const;
 
 export const GP_FLAGS = {

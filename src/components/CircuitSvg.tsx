@@ -226,6 +226,27 @@ export const WhiteTrackMap: React.FC<{
 /**
  * Official F1 Driver Headshot Avatar with team color accent & offline fallback.
  */
+export function sanitizeDriverHeadshotPrimaryUrl(
+  candidateSrc: string | undefined,
+  driverCode: string
+): string {
+  const raw = (candidateSrc || '').trim();
+  const isInvalidOrSilhouette =
+    !raw ||
+    raw.includes('/drivers/A/ANDANT01') ||
+    raw.includes('/drivers/C/CARSAI01') ||
+    /silhouette|placeholder|no_image|default_driver|mystery/i.test(raw);
+  if (!isInvalidOrSilhouette) return raw;
+  const known = F1_DRIVER_HEADSHOTS[driverCode];
+  if (
+    known &&
+    !/silhouette|placeholder|no_image|default_driver|mystery/i.test(known)
+  ) {
+    return known;
+  }
+  return '';
+}
+
 export const F1DriverAvatar: React.FC<{
   driverCode?: string;
   code?: string;
@@ -251,14 +272,10 @@ export const F1DriverAvatar: React.FC<{
 }) => {
   const resolvedCode = (driverCode || code || 'F1').toUpperCase();
   const resolvedName = driverName || name || resolvedCode;
-  const candidateSrc = headshotUrl || src || '';
-  const isLegacyBrokenUrl =
-    candidateSrc.includes('/drivers/A/ANDANT01') ||
-    candidateSrc.includes('/drivers/C/CARSAI01');
-  const resolvedSrc =
-    (!isLegacyBrokenUrl && candidateSrc) ||
-    F1_DRIVER_HEADSHOTS[resolvedCode] ||
-    '';
+  const resolvedSrc = sanitizeDriverHeadshotPrimaryUrl(
+    headshotUrl || src,
+    resolvedCode
+  );
 
   const sizeMap = {
     sm: 'w-8 h-8 text-[10px]',

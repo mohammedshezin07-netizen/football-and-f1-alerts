@@ -128,7 +128,7 @@ export const SmartAvatar: React.FC<SmartAvatarProps> = ({
           src={currentSrc}
           alt={alt || name}
           referrerPolicy="no-referrer"
-          loading="lazy"
+          loading="eager"
           onLoad={(e) => {
             if (
               onMinDimensionCheck &&

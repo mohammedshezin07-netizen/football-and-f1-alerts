@@ -1989,7 +1989,7 @@ function resolveJolpicaConstructorMeta(
     return { code: 'SAU', name: name || 'Audi / Sauber', logo: F1_LOGOS.SAU, color: '#52E252' };
   }
   if (id.includes('cadillac') || name.toLowerCase().includes('cadillac')) {
-    return { code: 'CAD', name: name || 'Cadillac F1', logo: F1_LOGOS.F1_MAIN, color: '#D4AF37' };
+    return { code: 'CAD', name: name || 'Cadillac F1', logo: F1_LOGOS.CAD, color: '#D4AF37' };
   }
   // Future-proof dynamic fallback for brand-new/rebranded F1 teams (2027, 2028, 2030+)
   const cleanTokens = `${name} ${id}`
@@ -2589,13 +2589,30 @@ export async function syncF1RosterAndStandings(
       const jd = jolpicaDriversMap.get(code);
 
       if (!liveOpen) {
+        const known = getBaselineDriverCareerProfile(code, {
+          driverCode: code,
+          driverName: row.driverName || jd?.fullName || code,
+        });
+        const isGenericTeam =
+          !row.constructorName || /^formula\s*1(\s+(team|constructor))?$/i.test(row.constructorName.trim());
+        const resolvedTeamName = !isGenericTeam
+          ? row.constructorName
+          : known.constructorName || '';
+        const resolvedTeamMeta = resolvedTeamName
+          ? resolveJolpicaConstructorMeta(resolvedTeamName, resolvedTeamName)
+          : null;
         return {
           ...row,
           position: idx + 1,
           rank: idx + 1,
-          driverName: row.driverName || jd?.fullName || code,
-          driverNumber: row.driverNumber || jd?.number || 0,
-          countryFlagUrl: row.flagUrl,
+          driverName: row.driverName || jd?.fullName || known.name || code,
+          driverNumber: row.driverNumber || jd?.number || known.number || 0,
+          constructorName: resolvedTeamMeta?.name || resolvedTeamName || row.constructorName,
+          constructorCode: resolvedTeamMeta?.code || row.constructorCode,
+          constructorLogo: resolvedTeamMeta?.logo || row.constructorLogo,
+          constructorColor: resolvedTeamMeta?.color || row.constructorColor,
+          countryFlagUrl: resolveF1CountryFlagUrl(row.nationality || known.nationality) || row.flagUrl,
+          flagUrl: resolveF1CountryFlagUrl(row.nationality || known.nationality) || row.flagUrl,
         };
       }
 
