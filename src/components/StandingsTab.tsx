@@ -27,6 +27,7 @@ import {
   VERIFIED_ROSTER_TRANSFERS,
   fetchF1StandingsBySeason,
   getBaselineDriverCareerProfile,
+  getCanonicalDriverKey,
 } from '../services/f1AutoSync';
 import { fetchESPNLeagueStandings } from '../services/sportsApi';
 import { OfficialLogo } from './OfficialLogo';
@@ -435,15 +436,40 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
   );
 
   const handleOpenDriverProfile = (row: F1DriverStandingRow) => {
-    const profile: F1DriverCareerStats =
+    const canonicalKey = getCanonicalDriverKey(row);
+    const cachedProfile =
+      driverCareerCache[canonicalKey] ||
       driverCareerCache[row.driverCode] ||
-      driverCareerCache[row.driverId] ||
-      DRIVER_CAREER_REGISTRY[row.driverCode] ||
-      DRIVER_CAREER_REGISTRY[row.driverId] ||
-      getBaselineDriverCareerProfile(row.driverCode);
+      driverCareerCache[row.driverId];
+    // Strictly verify cached profile belongs to THIS exact driver (never allow stale collision!)
+    const isExactMatch = (p?: F1DriverCareerStats): boolean => {
+      if (!p) return false;
+      const a = (p.name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      const b = (row.driverName || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      return Boolean(a && b && a === b);
+    };
+    const verifiedCached = isExactMatch(cachedProfile) ? cachedProfile : undefined;
+    const registryCandidate =
+      DRIVER_CAREER_REGISTRY[row.driverCode] || DRIVER_CAREER_REGISTRY[row.driverId];
+    const verifiedRegistry = isExactMatch(registryCandidate) ? registryCandidate : undefined;
+    const profile: F1DriverCareerStats =
+      verifiedCached ||
+      verifiedRegistry ||
+      getBaselineDriverCareerProfile(row.driverCode, row);
+
     setSelectedDriverModal({
       ...profile,
+      id: canonicalKey,
+      code: row.driverCode,
       name: row.driverName || profile.name,
+      number: row.driverNumber || profile.number,
+      nationality: row.nationality || profile.nationality,
+      flagUrl: row.flagUrl || profile.flagUrl,
+      headshotUrl: row.headshotUrl || profile.headshotUrl,
+      constructorName: row.constructorName || profile.constructorName,
+      constructorCode: row.constructorCode || profile.constructorCode,
+      constructorLogo: row.constructorLogo || profile.constructorLogo,
+      constructorColor: row.constructorColor || profile.constructorColor,
       seasonPosition: row.position,
       seasonPoints: row.points,
     });

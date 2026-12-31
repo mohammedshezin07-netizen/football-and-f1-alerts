@@ -1421,50 +1421,100 @@ const CAREER_BIOS: Record<
   },
 };
 
-export function getBaselineDriverCareerProfile(driverCode: string): F1DriverCareerStats {
+/**
+ * Collision-proof canonical driver key derived from normalized full name + driverId/code.
+ * Never relies on driver number alone, array index, or constructor.
+ */
+export function getCanonicalDriverKey(row: {
+  driverName?: string;
+  driverId?: string;
+  driverCode?: string;
+}): string {
+  const normName = (row.driverName || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  const slug = (row.driverId || row.driverCode || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  return `${normName || slug}__${slug || normName}`;
+}
+
+export function getBaselineDriverCareerProfile(
+  driverCode: string,
+  rowOverride?: Partial<F1DriverStandingRow>
+): F1DriverCareerStats {
   const allRows = [...FULL_2026_F1_DRIVER_STANDINGS, ...F1_RESERVE_DRIVERS_2026];
-  const row =
-    allRows.find(
-      (r) =>
-        r.driverCode.toUpperCase() === driverCode.toUpperCase() ||
-        r.driverId.toLowerCase() === driverCode.toLowerCase()
-    ) || FULL_2026_F1_DRIVER_STANDINGS[0];
-  const bio = CAREER_BIOS[row.driverCode] || CAREER_BIOS.ANT;
+  const targetCode = (rowOverride?.driverCode || driverCode || '').toUpperCase();
+  const targetId = (rowOverride?.driverId || driverCode || '').toLowerCase();
+  const targetNameNorm = (rowOverride?.driverName || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+  // STRICT match only — NEVER fall back to FULL_2026_F1_DRIVER_STANDINGS[0] (Kimi Antonelli) or CAREER_BIOS.ANT!
+  const matched = allRows.find((r) => {
+    if (targetNameNorm) {
+      const rNameNorm = (r.driverName || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+      if (rNameNorm === targetNameNorm) return true;
+    }
+    return (
+      (targetCode && r.driverCode.toUpperCase() === targetCode) ||
+      (targetId && r.driverId.toLowerCase() === targetId)
+    );
+  });
+
+  const code = (rowOverride?.driverCode || matched?.driverCode || targetCode || 'DRV').toUpperCase();
+  const name = rowOverride?.driverName || matched?.driverName || code;
+  const bio = matched ? CAREER_BIOS[matched.driverCode] : undefined;
+  const canonicalId = getCanonicalDriverKey({
+    driverName: name,
+    driverId: rowOverride?.driverId || matched?.driverId || code.toLowerCase(),
+    driverCode: code,
+  });
 
   return {
-    id: row.driverCode,
-    code: row.driverCode,
-    name: row.driverName,
-    number: row.driverNumber,
-    nationality: row.nationality,
-    flagUrl: row.flagUrl,
-    headshotUrl: row.headshotUrl || F1_DRIVER_HEADSHOTS[row.driverCode] || '',
-    ergastDriverId: row.ergastDriverId || row.driverId,
-    status: row.status || (row.rosterStatus === 'RESERVE' || row.rosterStatus === 'FORMER' ? 'FORMER / RESERVE' : 'ACTIVE'),
-    rosterStatus: row.rosterStatus || 'ACTIVE',
-    constructorName: row.constructorName,
-    constructorCode: row.constructorCode,
-    constructorLogo: row.constructorLogo,
-    constructorColor: row.constructorColor,
-    championships: bio.championships,
-    careerWins: bio.careerWins,
-    careerPoles: bio.careerPoles,
-    careerPodiums: bio.careerPodiums,
-    careerPoints: bio.careerPoints,
-    fastestLaps: row.fastestLaps ?? 0,
-    grandsPrixEntered: bio.grandsPrixEntered,
-    seasonPosition: row.position,
-    seasonPoints: row.points,
-    sprintPoints: bio.sprintPoints,
-    dnfs: bio.dnfs,
-    highestRaceFinish: bio.highestFinish,
-    highestGridPosition: bio.highestGrid,
-    dateOfBirth: bio.dob,
-    placeOfBirth: bio.birthplace,
-    sector1: '27.810',
-    sector2: '30.412',
-    sector3: '21.205',
-    topSpeedKph: 348,
+    id: canonicalId,
+    code,
+    name,
+    number: rowOverride?.driverNumber ?? matched?.driverNumber ?? 0,
+    nationality: rowOverride?.nationality || matched?.nationality || '',
+    flagUrl: rowOverride?.flagUrl || matched?.flagUrl || '',
+    headshotUrl: rowOverride?.headshotUrl || matched?.headshotUrl || F1_DRIVER_HEADSHOTS[code] || '',
+    ergastDriverId: rowOverride?.ergastDriverId || matched?.ergastDriverId || rowOverride?.driverId || matched?.driverId || code.toLowerCase(),
+    status: rowOverride?.status || matched?.status || 'ACTIVE',
+    rosterStatus: rowOverride?.rosterStatus || matched?.rosterStatus || 'ACTIVE',
+    constructorName: rowOverride?.constructorName || matched?.constructorName || '',
+    constructorCode: rowOverride?.constructorCode || matched?.constructorCode || '',
+    constructorLogo: rowOverride?.constructorLogo || matched?.constructorLogo || F1_LOGOS.F1_MAIN,
+    constructorColor: rowOverride?.constructorColor || matched?.constructorColor || '#8E95A5',
+    championships: bio?.championships ?? 0,
+    careerWins: bio?.careerWins ?? (rowOverride?.wins ?? matched?.wins ?? 0),
+    careerPoles: bio?.careerPoles ?? (rowOverride?.poles ?? matched?.poles ?? 0),
+    careerPodiums: bio?.careerPodiums ?? (rowOverride?.podiums ?? matched?.podiums ?? 0),
+    careerPoints: bio?.careerPoints ?? (rowOverride?.points ?? matched?.points ?? 0),
+    fastestLaps: rowOverride?.fastestLaps ?? matched?.fastestLaps ?? 0,
+    grandsPrixEntered: bio?.grandsPrixEntered ?? 0,
+    seasonPosition: rowOverride?.position ?? matched?.position ?? 0,
+    seasonPoints: rowOverride?.points ?? matched?.points ?? 0,
+    sprintPoints: bio?.sprintPoints ?? 0,
+    dnfs: bio?.dnfs ?? 0,
+    highestRaceFinish: bio?.highestFinish ?? '—',
+    highestGridPosition: bio?.highestGrid ?? '—',
+    dateOfBirth: bio?.dob ?? '',
+    placeOfBirth: bio?.birthplace ?? '',
+    sector1: '—',
+    sector2: '—',
+    sector3: '—',
+    topSpeedKph: 0,
   };
 }
 
@@ -2374,7 +2424,13 @@ export function buildDynamicF1ConstructorTeams(
     if (!rawName && !rawId) return;
     const mapped = resolveJolpicaConstructorMeta(rawId || rawName, rawName);
     const code = mapped.code;
-    if (!code || code === 'F1' || /formula\s*1\s*team$/i.test(mapped.name) || byCode.has(code)) return;
+    if (
+      !code ||
+      code === 'F1' ||
+      code === 'NEW' ||
+      /^formula\s*1(\s+(team|constructor))?$/i.test(mapped.name.trim()) ||
+      byCode.has(code)
+    ) return;
     const cleanColor =
       rawColor && /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : mapped.color;
     byCode.set(code, {
@@ -2576,14 +2632,19 @@ export async function syncF1RosterAndStandings(
     saveDynamicF1TeamsCache(dynamicF1Teams);
   }
 
-  // Rebuild careerRegistry using live constructor assignments so driver profiles stay accurate forever
+  // Rebuild careerRegistry strictly keyed by canonical driver key + row override (never collides on ANTONELLI!)
   const careerRegistry: Record<string, F1DriverCareerStats> = {};
   for (const row of mergedDrivers) {
-    const profile = getBaselineDriverCareerProfile(row.driverCode);
-    careerRegistry[row.driverCode] = {
+    const profile = getBaselineDriverCareerProfile(row.driverCode, row);
+    const canonicalKey = getCanonicalDriverKey(row);
+    const entry: F1DriverCareerStats = {
       ...profile,
+      id: canonicalKey,
+      code: row.driverCode,
       name: row.driverName || profile.name,
       number: row.driverNumber || profile.number,
+      nationality: row.nationality || profile.nationality,
+      flagUrl: row.flagUrl || profile.flagUrl,
       constructorName: row.constructorName || profile.constructorName,
       constructorCode: row.constructorCode || profile.constructorCode,
       constructorLogo: row.constructorLogo || profile.constructorLogo,
@@ -2592,6 +2653,8 @@ export async function syncF1RosterAndStandings(
       seasonPosition: row.position,
       seasonPoints: row.points,
     };
+    careerRegistry[canonicalKey] = entry;
+    careerRegistry[row.driverCode] = entry;
   }
 
   return {
@@ -2608,6 +2671,12 @@ export async function syncF1RosterAndStandings(
     discrepancies: getDataDiscrepancyLogs(),
   };
 }
+
+/**
+ * Dedicated alias for continuous auto-sync of changing F1 numbers, rookies,
+ * team swaps, headshots, and championship details across OpenF1 + Jolpica.
+ */
+export const syncF1DriversAndNumbers = syncF1RosterAndStandings;
 
 /**
  * ============================================================================

@@ -3154,6 +3154,36 @@ const ESPN_LIVE_SCOREBOARD_LEAGUES: ESPNScoreboardLeagueConfig[] = [
     matchPrefix: 'ucl',
   },
   {
+    slug: 'uefa.europa',
+    competitionName: 'UEFA Europa League',
+    competitionLogo: '',
+    matchPrefix: 'uel',
+  },
+  {
+    slug: 'uefa.europa.conf',
+    competitionName: 'UEFA Conference League',
+    competitionLogo: '',
+    matchPrefix: 'uecl',
+  },
+  {
+    slug: 'eng.fa',
+    competitionName: 'FA Cup',
+    competitionLogo: '',
+    matchPrefix: 'facup',
+  },
+  {
+    slug: 'eng.league_cup',
+    competitionName: 'Carabao Cup',
+    competitionLogo: '',
+    matchPrefix: 'eflcup',
+  },
+  {
+    slug: 'esp.copa_del_rey',
+    competitionName: 'Copa del Rey',
+    competitionLogo: '',
+    matchPrefix: 'cdr',
+  },
+  {
     slug: 'bra.1',
     competitionName: 'Brasileirão Série A',
     competitionLogo: COMPETITION_LOGOS.BRASILEIRAO,

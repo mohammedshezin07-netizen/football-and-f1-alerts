@@ -19,8 +19,8 @@ export type MediaEntityType =
   | 'football-team-photo'
   | 'league-logo';
 
-const MEDIA_CACHE_KEY = 'apex_media_cache_v2';
-const LEGACY_CACHE_KEYS = ['apex_media_cache_v1'];
+const MEDIA_CACHE_KEY = 'apex_media_cache_v3';
+const LEGACY_CACHE_KEYS = ['apex_media_cache_v1', 'apex_media_cache_v2'];
 const FOUND_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 const NOT_FOUND_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours (retries quickly when new assets appear)
 const FETCH_TIMEOUT_MS = 5000;
@@ -187,6 +187,26 @@ function buildWikipediaSearchQuery(name: string, type: MediaEntityType): string 
 }
 
 /**
+ * Verifies that a returned title, filename, or player name strictly contains
+ * BOTH the first and last name tokens for multi-word driver/player names so
+ * unrelated people or teammates are never swapped.
+ */
+function strictlyMatchesEntityName(candidateText: string | undefined, targetName: string): boolean {
+  if (!candidateText) return false;
+  const candNorm = stripDiacritics(candidateText).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const targetTokens = stripDiacritics(targetName)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 2);
+  if (targetTokens.length === 0) return false;
+  if (targetTokens.length === 1) return candNorm.includes(targetTokens[0]);
+  const first = targetTokens[0];
+  const last = targetTokens[targetTokens.length - 1];
+  return candNorm.includes(first) && candNorm.includes(last);
+}
+
+/**
  * Tier 2: Wikipedia `pageimages` API (single-call, redirect & diacritic safe).
  */
 async function resolveFromWikipediaPageImages(
@@ -221,18 +241,12 @@ async function resolveFromWikipediaPageImages(
       (a, b) => (a.index ?? 99) - (b.index ?? 99)
     );
 
-    // Strongly prefer the page whose normalized title matches the target entity name directly
-    const exactMatch = pages.find((p) => {
-      const tNorm = stripDiacritics(p.title || '').toLowerCase();
-      return isUsableUrl(p.thumbnail?.source) && (tNorm === targetNorm || tNorm.includes(targetNorm));
-    });
-    if (exactMatch?.thumbnail?.source) {
-      return { ok: true, url: exactMatch.thumbnail.source };
-    }
-
-    const firstWithThumb = pages.find((p) => isUsableUrl(p.thumbnail?.source));
-    if (firstWithThumb?.thumbnail?.source) {
-      return { ok: true, url: firstWithThumb.thumbnail.source };
+    // Strongly prefer the page whose normalized title STRICTLY matches first + last name
+    const strictMatch = pages.find((p) =>
+      isUsableUrl(p.thumbnail?.source) && strictlyMatchesEntityName(p.title, rawName)
+    );
+    if (strictMatch?.thumbnail?.source) {
+      return { ok: true, url: strictMatch.thumbnail.source };
     }
   }
 
@@ -255,14 +269,12 @@ async function resolveFromTheSportsDB(
     if (!res.ok) return { ok: false, url: null };
     const players = Array.isArray(res.data?.player) ? res.data.player : [];
     const targetLower = asciiName.trim().toLowerCase();
-    const match =
-      players.find((p) => {
-        const sport = (p.strSport || '').toLowerCase();
-        if (type === 'f1-driver') return sport.includes('motor') || sport.includes('racing') || sport.includes('formula');
-        return sport.includes('soccer') || sport.includes('football');
-      }) ||
-      players.find((p) => stripDiacritics(p.strPlayer || '').toLowerCase().includes(targetLower)) ||
-      players[0];
+    const match = players.find((p) => {
+      if (!strictlyMatchesEntityName(p.strPlayer || '', asciiName)) return false;
+      const sport = (p.strSport || '').toLowerCase();
+      if (type === 'f1-driver') return sport.includes('motor') || sport.includes('racing') || sport.includes('formula');
+      return sport.includes('soccer') || sport.includes('football');
+    });
 
     const candidate = match?.strCutout || match?.strThumb || match?.strRender;
     return { ok: true, url: isUsableUrl(candidate) ? candidate : null };
@@ -317,8 +329,13 @@ async function resolveFromWikimediaCommons(
   if (!res.ok) return { ok: false, url: null };
   const pages = Object.values(res.data?.query?.pages || {});
   for (const p of pages) {
+    const fileTitle = (p as { title?: string }).title || '';
     const img = p.imageinfo?.[0]?.thumburl || p.imageinfo?.[0]?.url;
-    if (isUsableUrl(img)) {
+    if (
+      isUsableUrl(img) &&
+      ((type !== 'f1-driver' && type !== 'football-player') ||
+        strictlyMatchesEntityName(fileTitle, asciiName))
+    ) {
       return { ok: true, url: img };
     }
   }
