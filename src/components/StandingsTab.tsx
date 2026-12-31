@@ -546,11 +546,8 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
               })}
             </div>
 
-            {activeF1Data?.verifiedAtIST && (
-              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-semibold text-emerald-400 shrink-0 tabular-nums">
-                <CheckCircle2 className="w-3 h-3 shrink-0" />
-                <span>Verified Snapshot • {activeF1Data.verifiedAtIST} IST</span>
-              </span>
+            {activeF1Data?.verifiedAtIST && false && (
+              <span />
             )}
           </div>
 
@@ -760,11 +757,8 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
               })}
             </div>
 
-            {activeF1Data?.verifiedAtIST && (
-              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-semibold text-emerald-400 shrink-0 tabular-nums">
-                <CheckCircle2 className="w-3 h-3 shrink-0" />
-                <span>Verified Snapshot • {activeF1Data.verifiedAtIST} IST</span>
-              </span>
+            {activeF1Data?.verifiedAtIST && false && (
+              <span />
             )}
           </div>
 
@@ -947,11 +941,8 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
               })}
             </div>
 
-            {activeLeague.verifiedAtIST && activeLeague.rows.length > 0 && (
-              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-semibold text-emerald-400 shrink-0 tabular-nums">
-                <CheckCircle2 className="w-3 h-3" />
-                Verified Snapshot • {activeLeague.verifiedAtIST} IST
-              </span>
+            {activeLeague.verifiedAtIST && false && (
+              <span />
             )}
           </div>
 

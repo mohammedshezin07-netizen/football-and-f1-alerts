@@ -185,6 +185,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
   // Progressive Disclosure Detail Bottom Sheets / Modals
   const [selectedMatchModal, setSelectedMatchModal] =
     useState<FootballMatch | null>(null);
+  const [matchActionTray, setMatchActionTray] = useState<'NONE' | 'CALENDAR' | 'ALARM'>('NONE');
   const [selectedWeekendModal, setSelectedWeekendModal] =
     useState<F1Weekend | null>(null);
   const [expandedModalSessionId, setExpandedModalSessionId] =
@@ -2030,12 +2031,21 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                     />
                     <div className="min-w-0">
                       <h3 className="font-display text-sm font-bold text-[#F8FAFC] truncate">
-                        {selectedMatchModal.competition} •{' '}
-                        {selectedMatchModal.matchweek}
+                        {selectedMatchModal.competition}
+                        {selectedMatchModal.matchweek &&
+                        !/verified|espn|synced/i.test(selectedMatchModal.matchweek) &&
+                        selectedMatchModal.matchweek.toLowerCase() !==
+                          selectedMatchModal.competition.toLowerCase()
+                          ? ` • ${selectedMatchModal.matchweek}`
+                          : ''}
                       </h3>
-                      <p className="text-[11px] text-[#8E95A5] truncate">
-                        {selectedMatchModal.venue}, {selectedMatchModal.city}
-                      </p>
+                      {(selectedMatchModal.venue || selectedMatchModal.city) && (
+                        <p className="text-[11px] text-[#8E95A5] truncate">
+                          {[selectedMatchModal.venue, selectedMatchModal.city]
+                            .filter(Boolean)
+                            .join(', ')}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -2128,26 +2138,24 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                       </div>
                     )}
 
-                  {/* Action Buttons: ONLY shown when match is NOT finished */}
+                  {/* Action Buttons: Clean Primary Set Reminder + Compact Icon-Only Expandable Trays */}
                   {isModalMatchFinished ? (
                     <div
                       data-testid="completed-match-status-banner"
                       className="p-3 rounded-xl bg-[#181A20] border border-emerald-500/30 flex items-center justify-center gap-2 text-xs text-emerald-400 font-semibold"
                     >
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      <span>
-                        Match Completed • Reminders &amp; Calendar Export
-                        Closed
-                      </span>
+                      <span>Full Time</span>
                     </div>
                   ) : (
                     <div className="space-y-2">
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() => {
                             const match = selectedMatchModal;
                             setSelectedMatchModal(null);
+                            setMatchActionTray('NONE');
                             onOpenAlarmDrawer({
                               id: match.id,
                               sport: 'FOOTBALL',
@@ -2161,12 +2169,12 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                               ),
                             });
                           }}
-                          className="min-h-[40px] px-3 py-2 rounded-xl bg-amber-400 text-[#0A0A0C] text-xs font-bold flex items-center justify-center gap-1.5"
+                          className="flex-1 min-h-[42px] px-4 py-2 rounded-xl bg-amber-400 text-[#0A0A0C] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer"
                         >
-                          <Bell className="w-3.5 h-3.5 stroke-[2]" />
+                          <Bell className="w-3.5 h-3.5 stroke-[2.2]" />
                           <span>
                             {isAlarmArmed(selectedMatchModal.id)
-                              ? 'Active / Armed'
+                              ? 'Reminder Active'
                               : 'Set Reminder'}
                           </span>
                         </button>
@@ -2174,48 +2182,116 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                         <button
                           type="button"
                           onClick={() =>
-                            onExportSingleCalendarEvent({
-                              id: selectedMatchModal.id,
-                              sport: 'FOOTBALL',
-                              title: `${selectedMatchModal.homeTeam.name} vs ${selectedMatchModal.awayTeam.name} (${selectedMatchModal.competition})`,
-                              description: `${selectedMatchModal.competition} (${selectedMatchModal.matchweek})`,
-                              location: `${selectedMatchModal.venue}, ${selectedMatchModal.city}`,
-                              startTimeISO: selectedMatchModal.startTimeISO,
-                              durationMinutes: selectedMatchModal.durationMinutes,
-                              mode: 'GOOGLE_CALENDAR',
-                            })
+                            setMatchActionTray((prev) =>
+                              prev === 'CALENDAR' ? 'NONE' : 'CALENDAR'
+                            )
                           }
-                          className="min-h-[40px] px-3 py-2 rounded-xl border border-[#1E2028] bg-[#181A20] text-[#F8FAFC] text-xs font-semibold flex items-center justify-center gap-1.5"
+                          aria-label="Calendar export options"
+                          aria-expanded={matchActionTray === 'CALENDAR'}
+                          title="Add to Calendar"
+                          className="h-[42px] w-[42px] rounded-xl border flex items-center justify-center shrink-0 active:scale-[0.95] transition-all cursor-pointer"
+                          style={{
+                            backgroundColor:
+                              matchActionTray === 'CALENDAR'
+                                ? 'var(--accent-primary-soft)'
+                                : 'var(--bg-elevated)',
+                            borderColor:
+                              matchActionTray === 'CALENDAR'
+                                ? 'var(--accent-primary)'
+                                : 'var(--border-subtle)',
+                            color:
+                              matchActionTray === 'CALENDAR'
+                                ? 'var(--accent-primary)'
+                                : 'var(--text-primary)',
+                          }}
                         >
-                          <CalendarPlus className="w-3.5 h-3.5 stroke-[1.5] text-emerald-400" />
-                          <span>Add to Google Calendar</span>
+                          <CalendarPlus className="w-4 h-4 stroke-[2]" />
                         </button>
+
+                        {onToggleSamsungAlarm && (
+                          <button
+                            type="button"
+                            data-testid="samsung-native-alarm-toggle-btn"
+                            onClick={() =>
+                              setMatchActionTray((prev) =>
+                                prev === 'ALARM' ? 'NONE' : 'ALARM'
+                              )
+                            }
+                            aria-label="Device clock alarm options"
+                            aria-expanded={matchActionTray === 'ALARM'}
+                            title="Device Alarm"
+                            className="h-[42px] w-[42px] rounded-xl border flex items-center justify-center shrink-0 active:scale-[0.95] transition-all cursor-pointer"
+                            style={{
+                              backgroundColor:
+                                matchActionTray === 'ALARM'
+                                  ? 'rgba(245,158,11,0.16)'
+                                  : 'var(--bg-elevated)',
+                              borderColor:
+                                matchActionTray === 'ALARM'
+                                  ? '#F59E0B'
+                                  : 'var(--border-subtle)',
+                              color:
+                                matchActionTray === 'ALARM'
+                                  ? '#F59E0B'
+                                  : 'var(--text-primary)',
+                            }}
+                          >
+                            <Clock className="w-4 h-4 stroke-[2]" />
+                          </button>
+                        )}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onExportSingleCalendarEvent({
-                            id: selectedMatchModal.id,
-                            sport: 'FOOTBALL',
-                            title: `${selectedMatchModal.homeTeam.name} vs ${selectedMatchModal.awayTeam.name} (${selectedMatchModal.competition})`,
-                            description: `${selectedMatchModal.competition} (${selectedMatchModal.matchweek})`,
-                            location: `${selectedMatchModal.venue}, ${selectedMatchModal.city}`,
-                            startTimeISO: selectedMatchModal.startTimeISO,
-                            durationMinutes: selectedMatchModal.durationMinutes,
-                            mode: 'ICS',
-                          })
-                        }
-                        className="w-full min-h-[38px] px-3 py-2 rounded-xl border border-[#1E2028] bg-[#181A20] hover:border-white/20 text-[#F8FAFC] text-xs font-semibold flex items-center justify-center gap-1.5"
-                      >
-                        <CalendarPlus className="w-3.5 h-3.5 stroke-[1.5]" />
-                        <span>Download Single .ICS (15m Alarm)</span>
-                      </button>
+                      {matchActionTray === 'CALENDAR' && (
+                        <div className="grid grid-cols-2 gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onExportSingleCalendarEvent({
+                                id: selectedMatchModal.id,
+                                sport: 'FOOTBALL',
+                                title: `${selectedMatchModal.homeTeam.name} vs ${selectedMatchModal.awayTeam.name} (${selectedMatchModal.competition})`,
+                                description: selectedMatchModal.competition,
+                                location: [selectedMatchModal.venue, selectedMatchModal.city]
+                                  .filter(Boolean)
+                                  .join(', '),
+                                startTimeISO: selectedMatchModal.startTimeISO,
+                                durationMinutes: selectedMatchModal.durationMinutes,
+                                mode: 'GOOGLE_CALENDAR',
+                              })
+                            }
+                            className="min-h-[38px] px-3 py-2 rounded-xl border border-[#1E2028] bg-[#181A20] text-[#F8FAFC] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <CalendarPlus className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>Google Cal</span>
+                          </button>
 
-                      {onToggleSamsungAlarm && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onExportSingleCalendarEvent({
+                                id: selectedMatchModal.id,
+                                sport: 'FOOTBALL',
+                                title: `${selectedMatchModal.homeTeam.name} vs ${selectedMatchModal.awayTeam.name} (${selectedMatchModal.competition})`,
+                                description: selectedMatchModal.competition,
+                                location: [selectedMatchModal.venue, selectedMatchModal.city]
+                                  .filter(Boolean)
+                                  .join(', '),
+                                startTimeISO: selectedMatchModal.startTimeISO,
+                                durationMinutes: selectedMatchModal.durationMinutes,
+                                mode: 'ICS',
+                              })
+                            }
+                            className="min-h-[38px] px-3 py-2 rounded-xl border border-[#1E2028] bg-[#181A20] text-[#F8FAFC] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <CalendarPlus className="w-3.5 h-3.5" />
+                            <span>Save .ICS</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {matchActionTray === 'ALARM' && onToggleSamsungAlarm && (
                         <button
                           type="button"
-                          data-testid="samsung-native-alarm-toggle-btn"
                           onClick={() =>
                             onToggleSamsungAlarm({
                               id: selectedMatchModal.id,
@@ -2232,7 +2308,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                               ),
                             })
                           }
-                          className={`w-full min-h-[38px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                          className={`w-full min-h-[38px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                             isAlarmArmed(selectedMatchModal.id)
                               ? 'bg-[#E10600]/15 border-[#E10600]/50 text-[#E10600]'
                               : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
@@ -2241,49 +2317,89 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                           <Clock className="w-3.5 h-3.5" />
                           <span>
                             {isAlarmArmed(selectedMatchModal.id)
-                              ? 'Turn Off Samsung Clock System Alarm'
-                              : '1-Tap Sync to Samsung Clock App'}
+                              ? 'Remove Device Clock Alarm'
+                              : 'Sync to Samsung Clock'}
                           </span>
                         </button>
                       )}
                     </div>
                   )}
 
-                  {/* Match Preview & Win Probability */}
-                  <div className="p-3.5 rounded-xl bg-[#181A20] border border-[#1E2028] space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between text-[11px] font-semibold text-[#F8FAFC] tabular-nums">
-                      <span>
-                        {selectedMatchModal.homeTeam.code}{' '}
-                        {selectedMatchModal.prefetchMeta.winProbability.home}%
-                      </span>
-                      <span className="text-[#8E95A5]">
-                        Draw{' '}
-                        {selectedMatchModal.prefetchMeta.winProbability.draw}%
-                      </span>
-                      <span>
-                        {selectedMatchModal.awayTeam.code}{' '}
-                        {selectedMatchModal.prefetchMeta.winProbability.away}%
-                      </span>
-                    </div>
-
-                    <p className="text-[#F8FAFC] leading-relaxed">
-                      {selectedMatchModal.prefetchMeta.headToHeadSummary}
-                    </p>
-
-                    <div className="pt-2 border-t border-[#1E2028] space-y-1 text-[11px] text-[#8E95A5]">
-                      <div>
-                        <strong className="text-[#F8FAFC]">Key Players: </strong>
-                        {selectedMatchModal.prefetchMeta.keyPlayersToWatch.join(
-                          ' · '
+                  {/* Match Preview — ONLY renders verified real details (no fake referee/weather/team-as-player filler) */}
+                  {(() => {
+                    const meta = selectedMatchModal.prefetchMeta;
+                    const prob = meta?.winProbability;
+                    const hasRealProb = Boolean(
+                      prob && prob.home + prob.draw + prob.away > 0
+                    );
+                    const hasRealSummary = Boolean(
+                      meta?.headToHeadSummary &&
+                        !/synced from espn|official espn/i.test(meta.headToHeadSummary)
+                    );
+                    const realPlayers = (meta?.keyPlayersToWatch || []).filter(
+                      (p) =>
+                        p &&
+                        p.toLowerCase() !== selectedMatchModal.homeTeam.name.toLowerCase() &&
+                        p.toLowerCase() !== selectedMatchModal.awayTeam.name.toLowerCase()
+                    );
+                    const hasRealReferee = Boolean(
+                      meta?.referee && !/official match referee/i.test(meta.referee)
+                    );
+                    const hasRealWeather = Boolean(
+                      meta?.weather && !/matchday broadcast conditions/i.test(meta.weather)
+                    );
+                    if (
+                      !hasRealProb &&
+                      !hasRealSummary &&
+                      realPlayers.length === 0 &&
+                      !hasRealReferee &&
+                      !hasRealWeather
+                    ) {
+                      return null;
+                    }
+                    return (
+                      <div className="p-3.5 rounded-xl bg-[#181A20] border border-[#1E2028] space-y-2.5 text-xs">
+                        {hasRealProb && prob && (
+                          <div className="flex items-center justify-between text-[11px] font-semibold text-[#F8FAFC] tabular-nums">
+                            <span>
+                              {selectedMatchModal.homeTeam.code} {prob.home}%
+                            </span>
+                            <span className="text-[#8E95A5]">Draw {prob.draw}%</span>
+                            <span>
+                              {selectedMatchModal.awayTeam.code} {prob.away}%
+                            </span>
+                          </div>
+                        )}
+                        {hasRealSummary && (
+                          <p className="text-[#F8FAFC] leading-relaxed">
+                            {meta.headToHeadSummary}
+                          </p>
+                        )}
+                        {(realPlayers.length > 0 || hasRealReferee || hasRealWeather) && (
+                          <div className="pt-2 border-t border-[#1E2028] space-y-1 text-[11px] text-[#8E95A5]">
+                            {realPlayers.length > 0 && (
+                              <div>
+                                <strong className="text-[#F8FAFC]">Key Players: </strong>
+                                {realPlayers.join(' · ')}
+                              </div>
+                            )}
+                            {(hasRealReferee || hasRealWeather) && (
+                              <div>
+                                {hasRealReferee && (
+                                  <>
+                                    <strong className="text-[#F8FAFC]">Referee: </strong>
+                                    {meta.referee}
+                                  </>
+                                )}
+                                {hasRealReferee && hasRealWeather && ' • '}
+                                {hasRealWeather && meta.weather}
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
-                      <div>
-                        <strong className="text-[#F8FAFC]">Official: </strong>
-                        {selectedMatchModal.prefetchMeta.referee} •{' '}
-                        {selectedMatchModal.prefetchMeta.weather}
-                      </div>
-                    </div>
-                  </div>
+                    );
+                  })()}
                 </div>
               </div>
             </div>

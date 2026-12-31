@@ -64,6 +64,7 @@ interface TeamsAlertsTabProps {
   f1Weekends: F1Weekend[];
   onExportAllFollowedICS: () => void;
   onExportArmedSessionsICS?: () => void;
+  onOpenAppSettingsModal?: () => void;
   isOnline: boolean;
   logoCacheStatus: { cachedCount: number; totalCount: number };
   prefetchCache: Record<string, PrefetchCacheEntry>;
@@ -89,6 +90,7 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
   f1Weekends,
   onExportAllFollowedICS,
   onExportArmedSessionsICS,
+  onOpenAppSettingsModal,
   isOnline,
   logoCacheStatus,
   prefetchCache,
@@ -1009,19 +1011,32 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
               Formula 1 Weekends
             </div>
             <div className="text-[11px]">
-              All kickoff times and track sessions are automatically displayed
-              in Indian Standard Time (IST, UTC+5:30) and available offline.
+              Status: {isOnline ? 'Online · Live sync active' : 'Offline · Cached data'} · All times in IST (UTC+5:30).
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleForceRefresh}
-            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#F8FAFC] text-[#0A0A0C] text-xs font-bold flex items-center justify-center gap-2 hover:bg-zinc-200 transition-colors"
-          >
-            <RefreshCw className="w-3.5 h-3.5 stroke-[2]" />
-            <span>Refresh Schedules &amp; Standings</span>
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleForceRefresh}
+              className="min-h-[42px] px-3 py-2 rounded-xl bg-[#F8FAFC] text-[#0A0A0C] text-xs font-bold flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 stroke-[2] ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span>Force Sync</span>
+            </button>
+
+            {onOpenAppSettingsModal && (
+              <button
+                type="button"
+                onClick={onOpenAppSettingsModal}
+                data-testid="settings-open-updates-btn"
+                className="min-h-[42px] px-3 py-2 rounded-xl border border-[#1E2028] bg-[#181A20] text-[#F8FAFC] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Updates &amp; Share</span>
+              </button>
+            )}
+          </div>
         </section>
       )}
 

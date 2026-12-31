@@ -706,9 +706,9 @@ export async function fetchESPNF1Calendar(
       timeWindow,
       sessions,
       prefetchMeta: {
-        trackTempForecast: `${seasonYear} Official ESPN F1 Feed`,
-        rainChance: '—',
-        tyreAllocation: 'Synced via OpenF1 when live',
+        trackTempForecast: '',
+        rainChance: '',
+        tyreAllocation: '',
         lapRecord: venueName,
         drsZones: 2,
       },

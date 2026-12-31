@@ -1240,6 +1240,7 @@ export default function App() {
               upcomingMatches={matches}
               upcomingF1Weekends={f1Weekends}
               followedTeamCodes={followedTeamCodes}
+              onOpenArchive={() => setActiveTab('ARCHIVE')}
             />
           )}
 
@@ -1293,6 +1294,7 @@ export default function App() {
               f1Weekends={f1Weekends}
               onExportAllFollowedICS={handleExportAllFollowedICS}
               onExportArmedSessionsICS={handleExportArmedSessionsICS}
+              onOpenAppSettingsModal={() => setShowInstallAndSyncModal(true)}
               isOnline={isOnline}
               logoCacheStatus={logoCacheStatus}
               prefetchCache={prefetchCache}

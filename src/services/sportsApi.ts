@@ -3338,7 +3338,7 @@ async function fetchESPNLeagueScoreboard(
         sport: 'FOOTBALL',
         competition: league.competitionName,
         competitionLogo: league.competitionLogo,
-        matchweek: `${league.competitionName} • Verified ESPN Live`,
+        matchweek: '',
         timeWindow: isCompleted ? 'PAST_RESULTS' : classifyTimeWindow(strictUTC, nowMs),
         homeTeam: {
           id: `team-${homeVerified.canonicalCode.toLowerCase()}`,
@@ -3366,7 +3366,7 @@ async function fetchESPNLeagueScoreboard(
         istDateLabel: ist.dateLabelIST,
         istTimeLabel: ist.time12hIST,
         stadiumLocalTimeLabel: ist.time12hIST,
-        venue: comp?.venue?.fullName || `${league.competitionName} Stadium`,
+        venue: comp?.venue?.fullName || '',
         city: comp?.venue?.address?.city || '',
         durationMinutes: 115,
         liveStatus,
@@ -3375,14 +3375,11 @@ async function fetchESPNLeagueScoreboard(
         awayScore: liveStatus !== 'UPCOMING' ? parsedAwayScore : undefined,
         scorersSummary: formattedScorersSummary || undefined,
         prefetchMeta: {
-          referee: 'Official Match Referee',
-          weather: '16°C • Matchday Broadcast Conditions',
-          winProbability: { home: 42, draw: 28, away: 30 },
-          headToHeadSummary:
-            isCompleted && parsedHomeScore !== undefined && parsedAwayScore !== undefined
-              ? `Final Score: ${homeVerified.canonicalName} ${parsedHomeScore} – ${parsedAwayScore} ${awayVerified.canonicalName} (Official ESPN ${league.competitionName} Result).`
-              : `Official ${league.competitionName} fixture synced from ESPN Live Scoreboard (${homeVerified.canonicalName} vs ${awayVerified.canonicalName}).`,
-          keyPlayersToWatch: [homeVerified.canonicalName, awayVerified.canonicalName],
+          referee: '',
+          weather: '',
+          winProbability: { home: 0, draw: 0, away: 0 },
+          headToHeadSummary: '',
+          keyPlayersToWatch: [],
         },
       });
     }
