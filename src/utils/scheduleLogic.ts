@@ -109,8 +109,6 @@ export function detectScheduleClashes(
   const bufferMs = Math.max(0, clashSettings?.bufferMinutes ?? 0) * 60 * 1000;
   const dismissedIds = new Set(clashSettings?.dismissedClashIds ?? []);
 
-  const clashes: ClashPair[] = [];
-
   const activeClubFilter: string[] | null = (() => {
     if (effectiveMode === 'MCI_SAN_ONLY') {
       return ['MCI', 'SAN', 'KBFC'];
@@ -144,6 +142,33 @@ export function detectScheduleClashes(
     return true;
   };
 
+  const formatCompactISTTime = (ms: number): string => {
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return 'TBD';
+    return new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    })
+      .format(d)
+      .toUpperCase();
+  };
+
+  // Canonical durations for real time-overlap math (never flag same-day non-overlapping events):
+  // Football match = 120m, F1 Grand Prix = 120m, F1 Qualifying/Sprint/Practice = 60m.
+  const FOOTBALL_DURATION_MIN = 120;
+  const getF1SessionDurationMin = (session: F1Session): number => {
+    const nameLower = (session.name || '').toLowerCase();
+    const shortUpper = (session.shortLabel || '').toUpperCase();
+    if (nameLower.includes('grand prix') || shortUpper === 'RACE' || shortUpper === 'GP') {
+      return 120;
+    }
+    return 60;
+  };
+
+  const clashesWithSort: Array<{ sortStartMs: number; pair: ClashPair }> = [];
+
   // 1. Football × Formula 1 Clashes
   if (clashTypeMode === 'ALL_CLASHES' || clashTypeMode === 'FOOTBALL_VS_F1') {
     for (const match of matches) {
@@ -151,20 +176,28 @@ export function detectScheduleClashes(
         continue;
       }
 
-      const matchStartMs = new Date(match.startTimeISO).getTime() - bufferMs;
-      const matchEndMs =
-        new Date(match.startTimeISO).getTime() +
-        match.durationMinutes * 60 * 1000 +
-        bufferMs;
       const isMatchTBD =
         Boolean(match.isTimeTBD) ||
         /\bTBD\b|NOT DECLARED/i.test(match.istTimeLabel || '');
+      // Skip TBD fixtures so placeholder/undeclared kickoffs never cause false time clashes
+      if (isMatchTBD) {
+        continue;
+      }
+
+      const matchBaseStartMs = toStrictUTCDate(match.startTimeISO).getTime();
+      if (Number.isNaN(matchBaseStartMs)) continue;
+      const matchBaseEndMs = matchBaseStartMs + FOOTBALL_DURATION_MIN * 60 * 1000;
+      const matchStartMs = matchBaseStartMs - bufferMs;
+      const matchEndMs = matchBaseEndMs + bufferMs;
 
       for (const wknd of weekends) {
         if (wknd.status === 'COMPLETED' || wknd.timeWindow === 'PAST_RESULTS') {
           continue;
         }
         for (const session of wknd.sessions) {
+          if (session.status === 'COMPLETED') {
+            continue;
+          }
           if (keySessionsOnly) {
             const isKeySession =
               session.name === 'Grand Prix' ||
@@ -183,35 +216,49 @@ export function detectScheduleClashes(
             continue;
           }
 
-          const sessionStartMs =
-            new Date(session.startTimeISO).getTime() - bufferMs;
-          const sessionEndMs =
-            new Date(session.startTimeISO).getTime() +
-            session.durationMinutes * 60 * 1000 +
-            bufferMs;
+          const sessionBaseStartMs = toStrictUTCDate(session.startTimeISO).getTime();
+          if (Number.isNaN(sessionBaseStartMs)) continue;
+          const sessionDurationMin = getF1SessionDurationMin(session);
+          const sessionBaseEndMs = sessionBaseStartMs + sessionDurationMin * 60 * 1000;
+          const sessionStartMs = sessionBaseStartMs - bufferMs;
+          const sessionEndMs = sessionBaseEndMs + bufferMs;
 
-          const overlapStart = Math.max(matchStartMs, sessionStartMs);
-          const overlapEnd = Math.min(matchEndMs, sessionEndMs);
+          // Strict real time-window intersection: A.start < B.end && B.start < A.end
+          const hasRealOverlap = matchStartMs < sessionEndMs && sessionStartMs < matchEndMs;
+          if (!hasRealOverlap) continue;
 
-          if (overlapStart < overlapEnd) {
-            const matchTime12h = isMatchTBD
-              ? 'TBD'
-              : ensure12HourTimeLabel(match.istTimeLabel);
-            const sessionTime12h = ensure12HourTimeLabel(session.istTimeLabel);
+          const overlapStart = Math.max(matchBaseStartMs, sessionBaseStartMs);
+          const overlapEnd = Math.min(matchBaseEndMs, sessionBaseEndMs);
+          const effOverlapStart = overlapEnd > overlapStart ? overlapStart : Math.max(matchStartMs, sessionStartMs);
+          const effOverlapEnd = overlapEnd > overlapStart ? overlapEnd : Math.min(matchEndMs, sessionEndMs);
+          const overlapMinutes = Math.max(1, Math.round((effOverlapEnd - effOverlapStart) / 60_000));
 
-            clashes.push({
+          const matchTime12h = formatCompactISTTime(matchBaseStartMs);
+          const matchEnd12h = formatCompactISTTime(matchBaseEndMs);
+          const sessionTime12h = formatCompactISTTime(sessionBaseStartMs);
+          const sessionEnd12h = formatCompactISTTime(sessionBaseEndMs);
+          const overlapRangeIST = `${formatCompactISTTime(effOverlapStart)} – ${formatCompactISTTime(effOverlapEnd)}`;
+
+          clashesWithSort.push({
+            sortStartMs: effOverlapStart,
+            pair: {
               id: clashId,
               clashType: 'FOOTBALL_VS_F1',
               isCompleted: false,
               footballMatchId: match.id,
               f1WeekendId: wknd.id,
               f1SessionId: session.id,
-              overlapWindowIST: isMatchTBD
-                ? `${match.istDateLabel} • Time TBD`
-                : `${match.istDateLabel} • ${matchTime12h}`,
-              description: isMatchTBD
-                ? `${match.homeTeam.code} vs ${match.awayTeam.code} (Time TBD — Not Declared) is scheduled on ${wknd.grandPrixName} ${session.name} day (${sessionTime12h})`
-                : `${match.homeTeam.code} vs ${match.awayTeam.code} (${matchTime12h}) overlaps with ${wknd.grandPrixName} ${session.name} (${sessionTime12h})`,
+              overlapWindowIST: `${match.istDateLabel} • ${overlapRangeIST}`,
+              overlapMinutes,
+              overlapStartISO: new Date(effOverlapStart).toISOString(),
+              overlapEndISO: new Date(effOverlapEnd).toISOString(),
+              overlapRangeIST,
+              eventADurationMinutes: FOOTBALL_DURATION_MIN,
+              eventBDurationMinutes: sessionDurationMin,
+              eventAEndTimeIST: matchEnd12h,
+              eventBEndTimeIST: sessionEnd12h,
+              eventBOfficialTitle: wknd.officialTitle || wknd.grandPrixName,
+              description: `${match.homeTeam.code} vs ${match.awayTeam.code} (${matchTime12h}–${matchEnd12h}) overlaps with ${wknd.grandPrixName} ${session.name} (${sessionTime12h}–${sessionEnd12h}) for ${overlapMinutes} min`,
               footballInfo: {
                 competition: match.competition,
                 competitionLogo: match.competitionLogo,
@@ -225,7 +272,7 @@ export function detectScheduleClashes(
                 istDateLabel: match.istDateLabel,
                 startTimeISO: match.startTimeISO,
                 venue: match.venue,
-                isTimeTBD: isMatchTBD,
+                isTimeTBD: false,
                 homeScore: match.homeScore,
                 awayScore: match.awayScore,
                 liveStatus: match.liveStatus,
@@ -241,8 +288,8 @@ export function detectScheduleClashes(
                 istDateLabel: session.istDateLabel,
                 startTimeISO: session.startTimeISO,
               },
-            });
-          }
+            },
+          });
         }
       }
     }
@@ -256,41 +303,54 @@ export function detectScheduleClashes(
     const eligibleMatches = matches.filter(doesMatchPassFilter);
     for (let i = 0; i < eligibleMatches.length; i++) {
       const m1 = eligibleMatches[i];
-      const m1StartMs = new Date(m1.startTimeISO).getTime() - bufferMs;
-      const m1EndMs =
-        new Date(m1.startTimeISO).getTime() +
-        m1.durationMinutes * 60 * 1000 +
-        bufferMs;
       const isM1TBD =
         Boolean(m1.isTimeTBD) ||
         /\bTBD\b|NOT DECLARED/i.test(m1.istTimeLabel || '');
+      if (isM1TBD) continue;
+
+      const m1BaseStartMs = toStrictUTCDate(m1.startTimeISO).getTime();
+      if (Number.isNaN(m1BaseStartMs)) continue;
+      const m1BaseEndMs = m1BaseStartMs + FOOTBALL_DURATION_MIN * 60 * 1000;
+      const m1StartMs = m1BaseStartMs - bufferMs;
+      const m1EndMs = m1BaseEndMs + bufferMs;
 
       for (let j = i + 1; j < eligibleMatches.length; j++) {
         const m2 = eligibleMatches[j];
         if (m1.id === m2.id) continue;
 
-        const m2StartMs = new Date(m2.startTimeISO).getTime() - bufferMs;
-        const m2EndMs =
-          new Date(m2.startTimeISO).getTime() +
-          m2.durationMinutes * 60 * 1000 +
-          bufferMs;
         const isM2TBD =
           Boolean(m2.isTimeTBD) ||
           /\bTBD\b|NOT DECLARED/i.test(m2.istTimeLabel || '');
+        if (isM2TBD) continue;
 
-        if (isM1TBD || isM2TBD) continue;
+        const m2BaseStartMs = toStrictUTCDate(m2.startTimeISO).getTime();
+        if (Number.isNaN(m2BaseStartMs)) continue;
+        const m2BaseEndMs = m2BaseStartMs + FOOTBALL_DURATION_MIN * 60 * 1000;
+        const m2StartMs = m2BaseStartMs - bufferMs;
+        const m2EndMs = m2BaseEndMs + bufferMs;
 
-        const overlapStart = Math.max(m1StartMs, m2StartMs);
-        const overlapEnd = Math.min(m1EndMs, m2EndMs);
+        // Strict real time-window intersection: A.start < B.end && B.start < A.end
+        const hasRealOverlap = m1StartMs < m2EndMs && m2StartMs < m1EndMs;
+        if (!hasRealOverlap) continue;
 
-        if (overlapStart < overlapEnd) {
-          const clashId = `clash-fb-${m1.id}-${m2.id}`;
-          if (dismissedIds.has(clashId)) continue;
+        const clashId = `clash-fb-${m1.id}-${m2.id}`;
+        if (dismissedIds.has(clashId)) continue;
 
-          const m1Time12h = ensure12HourTimeLabel(m1.istTimeLabel);
-          const m2Time12h = ensure12HourTimeLabel(m2.istTimeLabel);
+        const overlapStart = Math.max(m1BaseStartMs, m2BaseStartMs);
+        const overlapEnd = Math.min(m1BaseEndMs, m2BaseEndMs);
+        const effOverlapStart = overlapEnd > overlapStart ? overlapStart : Math.max(m1StartMs, m2StartMs);
+        const effOverlapEnd = overlapEnd > overlapStart ? overlapEnd : Math.min(m1EndMs, m2EndMs);
+        const overlapMinutes = Math.max(1, Math.round((effOverlapEnd - effOverlapStart) / 60_000));
 
-          clashes.push({
+        const m1Time12h = formatCompactISTTime(m1BaseStartMs);
+        const m1End12h = formatCompactISTTime(m1BaseEndMs);
+        const m2Time12h = formatCompactISTTime(m2BaseStartMs);
+        const m2End12h = formatCompactISTTime(m2BaseEndMs);
+        const overlapRangeIST = `${formatCompactISTTime(effOverlapStart)} – ${formatCompactISTTime(effOverlapEnd)}`;
+
+        clashesWithSort.push({
+          sortStartMs: effOverlapStart,
+          pair: {
             id: clashId,
             clashType: 'FOOTBALL_VS_FOOTBALL',
             isCompleted: false,
@@ -298,8 +358,16 @@ export function detectScheduleClashes(
             secondFootballMatchId: m2.id,
             f1WeekendId: '',
             f1SessionId: m2.id,
-            overlapWindowIST: `${m1.istDateLabel} • ${m1Time12h}`,
-            description: `${m1.homeTeam.code} vs ${m1.awayTeam.code} (${m1Time12h}) overlaps with ${m2.homeTeam.code} vs ${m2.awayTeam.code} (${m2Time12h})`,
+            overlapWindowIST: `${m1.istDateLabel} • ${overlapRangeIST}`,
+            overlapMinutes,
+            overlapStartISO: new Date(effOverlapStart).toISOString(),
+            overlapEndISO: new Date(effOverlapEnd).toISOString(),
+            overlapRangeIST,
+            eventADurationMinutes: FOOTBALL_DURATION_MIN,
+            eventBDurationMinutes: FOOTBALL_DURATION_MIN,
+            eventAEndTimeIST: m1End12h,
+            eventBEndTimeIST: m2End12h,
+            description: `${m1.homeTeam.code} vs ${m1.awayTeam.code} (${m1Time12h}–${m1End12h}) overlaps with ${m2.homeTeam.code} vs ${m2.awayTeam.code} (${m2Time12h}–${m2End12h}) for ${overlapMinutes} min`,
             footballInfo: {
               competition: m1.competition,
               competitionLogo: m1.competitionLogo,
@@ -313,7 +381,7 @@ export function detectScheduleClashes(
               istDateLabel: m1.istDateLabel,
               startTimeISO: m1.startTimeISO,
               venue: m1.venue,
-              isTimeTBD: isM1TBD,
+              isTimeTBD: false,
               homeScore: m1.homeScore,
               awayScore: m1.awayScore,
               liveStatus: m1.liveStatus,
@@ -331,7 +399,7 @@ export function detectScheduleClashes(
               istDateLabel: m2.istDateLabel,
               startTimeISO: m2.startTimeISO,
               venue: m2.venue,
-              isTimeTBD: isM2TBD,
+              isTimeTBD: false,
               homeScore: m2.homeScore,
               awayScore: m2.awayScore,
               liveStatus: m2.liveStatus,
@@ -347,13 +415,14 @@ export function detectScheduleClashes(
               istDateLabel: m2.istDateLabel,
               startTimeISO: m2.startTimeISO,
             },
-          });
-        }
+          },
+        });
       }
     }
   }
 
-  return clashes;
+  clashesWithSort.sort((a, b) => a.sortStartMs - b.sortStartMs);
+  return clashesWithSort.map((item) => item.pair);
 }
 
 /**

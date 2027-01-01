@@ -386,6 +386,15 @@ export interface ClashPair {
   f1SessionId: string;
   secondFootballMatchId?: string;
   overlapWindowIST: string;
+  overlapMinutes?: number;
+  overlapStartISO?: string;
+  overlapEndISO?: string;
+  overlapRangeIST?: string;
+  eventADurationMinutes?: number;
+  eventBDurationMinutes?: number;
+  eventAEndTimeIST?: string;
+  eventBEndTimeIST?: string;
+  eventBOfficialTitle?: string;
   description: string;
   footballInfo: {
     competition: string;

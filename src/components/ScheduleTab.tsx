@@ -150,6 +150,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
     useState<ClashDetectorSettings>(DEFAULT_CLASH_SETTINGS);
   const [clashHubExpanded, setClashHubExpanded] = useState<boolean>(false);
   const [showClashManager, setShowClashManager] = useState<boolean>(false);
+  const [expandedClashId, setExpandedClashId] = useState<string | null>(null);
   const [showAllClashes, setShowAllClashes] = useState<boolean>(false);
   const [showExportCalendarModal, setShowExportCalendarModal] =
     useState<boolean>(false);
@@ -1312,7 +1313,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                   </div>
                 ) : clashes.length === 0 ? (
                   <div className="text-center py-2 text-xs text-[#8E95A5]">
-                    No schedule clashes found for the selected filter.
+                    No overlapping fixtures
                   </div>
                 ) : (
                   (() => {
@@ -1332,32 +1333,34 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                       }
                     }
 
+                    const compactSessionLabel = (name?: string, short?: string): string => {
+                      const clean = (name || short || 'Session').replace(/\s*\([^)]*\)/g, '').trim();
+                      return clean || 'Session';
+                    };
+
                     return (
                       <>
                         {displayedClashes.map((clash) => {
                           const isMatchVsMatch =
                             clash.clashType === 'FOOTBALL_VS_FOOTBALL' &&
                             Boolean(clash.secondFootballInfo);
+                          const isExpanded = expandedClashId === clash.id;
                           const secondEventId =
                             clash.secondFootballMatchId || clash.f1SessionId;
                           const bothArmed =
                             isAlarmArmed(clash.footballMatchId) &&
                             isAlarmArmed(secondEventId);
-                          const isClashTBD =
-                            Boolean(clash.footballInfo.isTimeTBD) ||
-                            /\bTBD\b|NOT DECLARED/i.test(
-                              clash.footballInfo.istTime12h || ''
-                            );
-                          const fbSimpleTime = isClashTBD
-                            ? 'TBD (Time Not Declared)'
-                            : formatSimpleCardTime(
-                                clash.footballInfo.istTime12h,
-                                clash.footballInfo.startTimeISO,
-                                clash.footballInfo.isTimeTBD
-                              );
+                          const fbSimpleTime = formatSimpleCardTime(
+                            clash.footballInfo.istTime12h,
+                            clash.footballInfo.startTimeISO,
+                            clash.footballInfo.isTimeTBD
+                          );
+                          const fbEndTime = clash.eventAEndTimeIST || '';
                           const f1SimpleTime = formatSimpleCardTime(
+                            clash.f1Info.istTime12h,
                             clash.f1Info.startTimeISO
                           );
+                          const f1EndTime = clash.eventBEndTimeIST || '';
                           const secondFbSimpleTime = clash.secondFootballInfo
                             ? formatSimpleCardTime(
                                 clash.secondFootballInfo.istTime12h,
@@ -1365,6 +1368,16 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                                 clash.secondFootballInfo.isTimeTBD
                               )
                             : f1SimpleTime;
+                          const secondFbEndTime = clash.eventBEndTimeIST || '';
+                          const rightTimeLabel = isMatchVsMatch ? secondFbSimpleTime : f1SimpleTime;
+                          const rightEndTime = isMatchVsMatch ? secondFbEndTime : f1EndTime;
+                          const rightSubLabel = isMatchVsMatch
+                            ? clash.secondFootballInfo?.competition || 'Football'
+                            : compactSessionLabel(clash.f1Info.sessionName, clash.f1Info.sessionShortLabel);
+                          const overlapMinsLabel =
+                            typeof clash.overlapMinutes === 'number' && clash.overlapMinutes > 0
+                              ? `${clash.overlapMinutes} min overlap`
+                              : 'Time overlap';
 
                           return (
                             <div
@@ -1375,39 +1388,33 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   <span className="text-amber-400 font-semibold whitespace-nowrap truncate">
                                     {clash.footballInfo.istDateLabel}
-                                    {isClashTBD ? ' • TBD' : ''}
                                   </span>
                                   <span
-                                    className={`px-1.5 py-0.2 rounded-md text-[9px] font-bold uppercase whitespace-nowrap shrink-0 ${
+                                    className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase whitespace-nowrap shrink-0 ${
                                       isMatchVsMatch
                                         ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                                         : 'bg-[#E10600]/20 text-[#E10600] border border-[#E10600]/40'
                                     }`}
                                   >
-                                    {isMatchVsMatch
-                                      ? 'MATCH × MATCH'
-                                      : 'MATCH × F1'}
+                                    {isMatchVsMatch ? 'MATCH × MATCH' : 'MATCH × F1'}
                                   </span>
                                 </div>
                                 <div className="flex items-center gap-1.5 shrink-0">
                                   {!clash.isCompleted && (
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        onArmDualClashAlarms(clash)
-                                      }
-                                      className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onArmDualClashAlarms(clash);
+                                      }}
+                                      className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                                         bothArmed
                                           ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
                                           : 'bg-amber-400 text-[#0A0A0C]'
                                       }`}
                                     >
                                       <Bell className="w-2.5 h-2.5 stroke-[2]" />
-                                      <span>
-                                        {bothArmed
-                                          ? 'Reminders Set'
-                                          : 'Set Dual Alert'}
-                                      </span>
+                                      <span>{bothArmed ? 'Reminders Set' : 'Set Dual Alert'}</span>
                                     </button>
                                   )}
 
@@ -1415,119 +1422,210 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                                     type="button"
                                     title="Dismiss this clash"
                                     aria-label={`Dismiss clash ${clash.footballInfo.homeCode} vs ${clash.footballInfo.awayCode}`}
-                                    onClick={() =>
+                                    onClick={(e) => {
+                                      e.stopPropagation();
                                       updateClashSettings((prev) => ({
                                         ...prev,
                                         dismissedClashIds: [
                                           ...prev.dismissedClashIds,
                                           clash.id,
                                         ],
-                                      }))
-                                    }
-                                    className="p-1 rounded-md bg-[#181A20] text-[#8E95A5] hover:text-[#F8FAFC] border border-[#1E2028] shrink-0"
+                                      }));
+                                    }}
+                                    className="p-1 rounded-md bg-[#181A20] text-[#8E95A5] hover:text-[#F8FAFC] border border-[#1E2028] shrink-0 cursor-pointer"
                                   >
                                     <EyeOff className="w-3 h-3" />
                                   </button>
                                 </div>
                               </div>
 
-                              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 bg-[#181A20] rounded-xl p-2.5 border border-[#1E2028] overflow-hidden">
-                                {/* Left: First Football Match */}
-                                <div className="space-y-1 min-w-0 overflow-hidden">
-                                  <div className="flex items-center gap-1 min-w-0 overflow-hidden">
-                                    <OfficialLogo
-                                      src={clash.footballInfo.homeLogo}
-                                      alt={clash.footballInfo.homeName}
-                                      size="xs"
-                                      fallbackCode={clash.footballInfo.homeCode}
-                                    />
-                                    <span className="text-xs font-semibold text-[#F8FAFC] truncate">
-                                      {clash.footballInfo.homeCode}
-                                    </span>
-                                    <span className="text-[10px] text-[#8E95A5] shrink-0">
-                                      v
-                                    </span>
-                                    <OfficialLogo
-                                      src={clash.footballInfo.awayLogo}
-                                      alt={clash.footballInfo.awayName}
-                                      size="xs"
-                                      fallbackCode={clash.footballInfo.awayCode}
-                                    />
-                                    <span className="text-xs font-semibold text-[#F8FAFC] truncate">
-                                      {clash.footballInfo.awayCode}
-                                    </span>
-                                  </div>
-                                  <div
-                                    className={`text-[11px] tabular-nums truncate ${
-                                      isClashTBD
-                                        ? 'text-amber-300 font-semibold'
-                                        : 'text-[#8E95A5]'
-                                    }`}
-                                  >
-                                    {clash.footballInfo.competition} •{' '}
-                                    {fbSimpleTime}
-                                  </div>
-                                </div>
-
-                                {/* Center Badge */}
-                                <span className="px-1.5 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[9px] font-bold shrink-0">
-                                  {isClashTBD ? 'TBD' : 'CLASH'}
-                                </span>
-
-                                {/* Right: Second Football Match OR Formula 1 Session */}
-                                {isMatchVsMatch && clash.secondFootballInfo ? (
-                                  <div className="space-y-1 min-w-0 overflow-hidden text-right">
-                                    <div className="flex items-center justify-end gap-1 min-w-0 overflow-hidden">
+                              <div
+                                className={`bg-[#181A20] rounded-xl border transition-colors overflow-hidden ${
+                                  isExpanded ? 'border-amber-400/50' : 'border-[#1E2028]'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedClashId((prev) =>
+                                      prev === clash.id ? null : clash.id
+                                    )
+                                  }
+                                  aria-expanded={isExpanded}
+                                  data-testid={`clash-card-${clash.id}`}
+                                  className="w-full p-2.5 text-left grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 hover:bg-white/[0.02] transition-colors cursor-pointer"
+                                >
+                                  {/* Left: First Football Match (Competition line + non-truncating time pill) */}
+                                  <div className="space-y-1 min-w-0">
+                                    <div className="flex items-center gap-1 min-w-0">
                                       <OfficialLogo
-                                        src={clash.secondFootballInfo.homeLogo}
-                                        alt={clash.secondFootballInfo.homeName}
+                                        src={clash.footballInfo.homeLogo}
+                                        alt={clash.footballInfo.homeName}
                                         size="xs"
-                                        fallbackCode={
-                                          clash.secondFootballInfo.homeCode
-                                        }
+                                        fallbackCode={clash.footballInfo.homeCode}
                                       />
-                                      <span className="text-xs font-semibold text-[#F8FAFC] truncate">
-                                        {clash.secondFootballInfo.homeCode}
+                                      <span className="text-xs font-bold text-[#F8FAFC] whitespace-nowrap">
+                                        {clash.footballInfo.homeCode}
                                       </span>
-                                      <span className="text-[10px] text-[#8E95A5] shrink-0">
-                                        v
-                                      </span>
+                                      <span className="text-[10px] text-[#8E95A5] shrink-0">v</span>
                                       <OfficialLogo
-                                        src={clash.secondFootballInfo.awayLogo}
-                                        alt={clash.secondFootballInfo.awayName}
+                                        src={clash.footballInfo.awayLogo}
+                                        alt={clash.footballInfo.awayName}
                                         size="xs"
-                                        fallbackCode={
-                                          clash.secondFootballInfo.awayCode
-                                        }
+                                        fallbackCode={clash.footballInfo.awayCode}
                                       />
-                                      <span className="text-xs font-semibold text-[#F8FAFC] truncate">
-                                        {clash.secondFootballInfo.awayCode}
+                                      <span className="text-xs font-bold text-[#F8FAFC] whitespace-nowrap">
+                                        {clash.footballInfo.awayCode}
                                       </span>
                                     </div>
-                                    <div className="text-[11px] text-emerald-400 font-semibold tabular-nums truncate">
-                                      {clash.secondFootballInfo.competition} •{' '}
-                                      {secondFbSimpleTime}
+                                    <div className="text-[10px] text-[#8E95A5] truncate">
+                                      {clash.footballInfo.competition}
+                                    </div>
+                                    <div className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#0A0A0C] border border-[#1E2028] text-[10px] font-bold text-[#F8FAFC] tabular-nums whitespace-nowrap shrink-0">
+                                      {fbSimpleTime}
                                     </div>
                                   </div>
-                                ) : (
-                                  <div className="space-y-1 min-w-0 overflow-hidden text-right">
-                                    <div className="flex items-center justify-end gap-1.5 min-w-0 overflow-hidden">
-                                      <OfficialLogo
-                                        src={clash.f1Info.countryFlagUrl}
-                                        alt={clash.f1Info.grandPrixName}
-                                        shape="Flag"
-                                        size="xs"
-                                      />
-                                      <span className="text-xs font-semibold text-[#F8FAFC] truncate">
-                                        {clash.f1Info.grandPrixName.replace(
-                                          ' Grand Prix',
-                                          ' GP'
+
+                                  {/* Center Overlap Badge + Expand Chevron */}
+                                  <div className="flex flex-col items-center gap-1 shrink-0">
+                                    <span className="px-1.5 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[9px] font-bold whitespace-nowrap">
+                                      {clash.overlapMinutes ? `${clash.overlapMinutes}M` : 'CLASH'}
+                                    </span>
+                                    {isExpanded ? (
+                                      <ChevronUp className="w-3 h-3 text-amber-400" />
+                                    ) : (
+                                      <ChevronDown className="w-3 h-3 text-[#8E95A5]" />
+                                    )}
+                                  </div>
+
+                                  {/* Right: Second Football Match OR F1 Session (Session line + non-truncating time pill) */}
+                                  {isMatchVsMatch && clash.secondFootballInfo ? (
+                                    <div className="space-y-1 min-w-0 text-right flex flex-col items-end">
+                                      <div className="flex items-center justify-end gap-1 min-w-0">
+                                        <OfficialLogo
+                                          src={clash.secondFootballInfo.homeLogo}
+                                          alt={clash.secondFootballInfo.homeName}
+                                          size="xs"
+                                          fallbackCode={clash.secondFootballInfo.homeCode}
+                                        />
+                                        <span className="text-xs font-bold text-[#F8FAFC] whitespace-nowrap">
+                                          {clash.secondFootballInfo.homeCode}
+                                        </span>
+                                        <span className="text-[10px] text-[#8E95A5] shrink-0">v</span>
+                                        <OfficialLogo
+                                          src={clash.secondFootballInfo.awayLogo}
+                                          alt={clash.secondFootballInfo.awayName}
+                                          size="xs"
+                                          fallbackCode={clash.secondFootballInfo.awayCode}
+                                        />
+                                        <span className="text-xs font-bold text-[#F8FAFC] whitespace-nowrap">
+                                          {clash.secondFootballInfo.awayCode}
+                                        </span>
+                                      </div>
+                                      <div className="text-[10px] text-emerald-400 truncate max-w-full">
+                                        {rightSubLabel}
+                                      </div>
+                                      <div className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#0A0A0C] border border-emerald-500/30 text-[10px] font-bold text-emerald-300 tabular-nums whitespace-nowrap shrink-0">
+                                        {rightTimeLabel}
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-1 min-w-0 text-right flex flex-col items-end">
+                                      <div className="flex items-center justify-end gap-1.5 min-w-0 max-w-full">
+                                        <OfficialLogo
+                                          src={clash.f1Info.countryFlagUrl}
+                                          alt={clash.f1Info.grandPrixName}
+                                          shape="Flag"
+                                          size="xs"
+                                        />
+                                        <span className="text-xs font-bold text-[#F8FAFC] truncate">
+                                          {clash.f1Info.grandPrixName.replace(' Grand Prix', ' GP')}
+                                        </span>
+                                      </div>
+                                      <div className="text-[10px] text-[#E10600] font-semibold truncate max-w-full">
+                                        {rightSubLabel}
+                                      </div>
+                                      <div className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#0A0A0C] border border-[#E10600]/30 text-[10px] font-bold text-[#F8FAFC] tabular-nums whitespace-nowrap shrink-0">
+                                        {rightTimeLabel}
+                                      </div>
+                                    </div>
+                                  )}
+                                </button>
+
+                                {/* Tap-to-Expand Full Clash Details Panel */}
+                                {isExpanded && (
+                                  <div className="border-t border-[#1E2028] bg-[#121316]/90 p-3 space-y-2.5 text-[11px]">
+                                    <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 font-semibold flex items-center justify-between gap-2 flex-wrap">
+                                      <span className="whitespace-nowrap">
+                                        Overlaps {clash.overlapRangeIST || `${fbSimpleTime}`}
+                                      </span>
+                                      <span className="text-[10px] font-bold uppercase tracking-wide whitespace-nowrap">
+                                        {overlapMinsLabel}
+                                      </span>
+                                    </div>
+
+                                    <div className="space-y-2">
+                                      <div className="p-2.5 rounded-lg bg-[#181A20] border border-[#1E2028] space-y-1">
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="font-bold text-[#F8FAFC]">
+                                            {clash.footballInfo.homeName} vs {clash.footballInfo.awayName}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const found = matches.find((m) => m.id === clash.footballMatchId);
+                                              if (found) setSelectedMatchModal(found);
+                                            }}
+                                            className="px-2 py-0.5 rounded bg-[#0A0A0C] border border-[#1E2028] text-[10px] font-semibold text-emerald-400 hover:border-emerald-400/50 whitespace-nowrap shrink-0 cursor-pointer"
+                                          >
+                                            View Match
+                                          </button>
+                                        </div>
+                                        <div className="text-[#8E95A5]">
+                                          {clash.footballInfo.competition} • {fbSimpleTime}{fbEndTime ? ` – ${fbEndTime}` : ''} IST
+                                        </div>
+                                        {clash.footballInfo.venue && (
+                                          <div className="text-[10px] text-[#8E95A5]/80">
+                                            {clash.footballInfo.venue}
+                                          </div>
                                         )}
-                                      </span>
-                                    </div>
-                                    <div className="text-[11px] text-[#E10600] font-semibold tabular-nums truncate">
-                                      {clash.f1Info.sessionShortLabel} •{' '}
-                                      {f1SimpleTime}
+                                      </div>
+
+                                      <div className="p-2.5 rounded-lg bg-[#181A20] border border-[#1E2028] space-y-1">
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="font-bold text-[#F8FAFC]">
+                                            {isMatchVsMatch && clash.secondFootballInfo
+                                              ? `${clash.secondFootballInfo.homeName} vs ${clash.secondFootballInfo.awayName}`
+                                              : clash.eventBOfficialTitle || clash.f1Info.grandPrixName}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              if (isMatchVsMatch && clash.secondFootballMatchId) {
+                                                const found = matches.find((m) => m.id === clash.secondFootballMatchId);
+                                                if (found) setSelectedMatchModal(found);
+                                              } else if (clash.f1WeekendId) {
+                                                const foundW = f1Weekends.find((w) => w.id === clash.f1WeekendId);
+                                                if (foundW) openF1WeekendModal(foundW);
+                                              }
+                                            }}
+                                            className="px-2 py-0.5 rounded bg-[#0A0A0C] border border-[#1E2028] text-[10px] font-semibold text-amber-300 hover:border-amber-400/50 whitespace-nowrap shrink-0 cursor-pointer"
+                                          >
+                                            {isMatchVsMatch ? 'View Match' : 'View GP'}
+                                          </button>
+                                        </div>
+                                        <div className="text-[#8E95A5]">
+                                          {isMatchVsMatch
+                                            ? clash.secondFootballInfo?.competition
+                                            : clash.f1Info.sessionName}{' '}
+                                          • {rightTimeLabel}{rightEndTime ? ` – ${rightEndTime}` : ''} IST
+                                        </div>
+                                        {(isMatchVsMatch ? clash.secondFootballInfo?.venue : clash.f1Info.circuitName) && (
+                                          <div className="text-[10px] text-[#8E95A5]/80">
+                                            {isMatchVsMatch ? clash.secondFootballInfo?.venue : clash.f1Info.circuitName}
+                                          </div>
+                                        )}
+                                      </div>
                                     </div>
                                   </div>
                                 )}
