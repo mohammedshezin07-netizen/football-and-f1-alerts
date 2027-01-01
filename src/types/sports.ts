@@ -75,7 +75,9 @@ export interface F1DriverStandingRow {
   poles: number;
   top10s?: number;
   fastestLaps?: number;
+  dnfs?: number;
   topSpeedKph?: number;
+  seasonYear?: number;
   points: number;
   gapToLeader?: string;
 }

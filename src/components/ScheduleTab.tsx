@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Bell,
@@ -912,7 +913,8 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
             <button
               type="button"
               data-testid="custom-feed-filter-btn"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 if (selectedTeamCode === 'CUSTOM') {
                   setShowCustomFeedModal(true);
                 } else {
@@ -930,29 +932,43 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
               <SlidersHorizontal className="w-3 h-3 stroke-[2]" />
               <span>My Feed</span>
             </button>
-            {selectedTeamCode === 'CUSTOM' && (
-              <button
-                type="button"
-                onClick={() => setShowCustomFeedModal(true)}
-                aria-label="Edit My Feed clubs and sports"
-                className="ml-1 h-[30px] w-[30px] rounded-full bg-[#181A20] border border-emerald-500/40 text-emerald-400 flex items-center justify-center shrink-0 cursor-pointer"
-              >
-                <Settings2 className="w-3 h-3" />
-              </button>
-            )}
+            <button
+              type="button"
+              data-testid="custom-feed-edit-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowCustomFeedModal(true);
+              }}
+              aria-label="Customize My Feed clubs and sports"
+              title="Customize My Feed"
+              className={`ml-1 h-[30px] w-[30px] rounded-full border flex items-center justify-center shrink-0 active:scale-[0.95] transition-all cursor-pointer ${
+                selectedTeamCode === 'CUSTOM'
+                  ? 'bg-[#181A20] border-emerald-500/50 text-emerald-400'
+                  : 'bg-[#181A20] border-[#1E2028] text-[#8E95A5] hover:text-[#F8FAFC]'
+              }`}
+            >
+              <Settings2 className="w-3 h-3" />
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Lightweight Custom "My Feed" Checklist Modal */}
-      {showCustomFeedModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Customize My Feed"
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div className="w-full max-w-[430px] max-h-[82vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-[#1E2028] bg-[#121316] text-[#F8FAFC] p-4 space-y-4 shadow-2xl pb-[calc(1rem+env(safe-area-inset-bottom))]">
+      {/* Lightweight Custom "My Feed" Checklist Modal rendered via Portal so header overflow/blur never clips it */}
+      {showCustomFeedModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Customize My Feed"
+            data-testid="custom-feed-modal"
+            onClick={() => setShowCustomFeedModal(false)}
+            className="fixed inset-0 z-[9999] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[430px] max-h-[82vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-[#1E2028] bg-[#121316] text-[#F8FAFC] p-4 space-y-4 shadow-2xl pb-[calc(1rem+env(safe-area-inset-bottom))]"
+            >
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-display text-sm font-extrabold">Customize My Feed</h3>
@@ -1071,9 +1087,10 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
             >
               Apply My Feed
             </button>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* BULK CALENDAR EXPORT MODAL (OPTION A: ARMED SESSIONS ONLY | OPTION B: FULL SEASON / WEEKEND SCHEDULE) */}
       {showExportCalendarModal && (

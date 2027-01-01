@@ -533,15 +533,15 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
           ? F1_LOGOS.CAD
           : row.constructorLogo || profile.constructorLogo,
       constructorColor: row.constructorColor || profile.constructorColor,
-      seasonYear: selectedF1Season,
+      seasonYear: row.seasonYear || selectedF1Season,
       seasonPosition: row.position,
       seasonPoints: row.points,
       seasonWins: row.wins,
       seasonPodiums: row.podiums,
       seasonPoles: row.poles,
       seasonTop10s: row.top10s ?? 0,
-      fastestLaps: row.fastestLaps ?? profile.fastestLaps,
-      topSpeedKph: row.topSpeedKph ?? profile.topSpeedKph,
+      fastestLaps: row.fastestLaps ?? 0,
+      dnfs: row.dnfs ?? 0,
     });
   };
 

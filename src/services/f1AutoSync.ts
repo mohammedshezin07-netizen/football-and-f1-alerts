@@ -2086,54 +2086,9 @@ export async function fetchF1StandingsBySeason(
     hour12: true,
   }).toUpperCase();
 
-  try {
-    const espnPrimary = await fetchESPNF1Standings(year, forceRefresh);
-    let primaryDrivers = espnPrimary.driverStandings;
-    let primaryConstructors = espnPrimary.constructorStandings;
-    const primaryRound = espnPrimary.round;
-
-    if (year === currentYear && (primaryDrivers.length > 0 || primaryConstructors.length > 0)) {
-      const cross = await crossVerifyF1StandingsWithOpenF1(
-        primaryDrivers,
-        primaryConstructors,
-        forceRefresh
-      );
-      primaryDrivers = cross.driverStandings;
-      primaryConstructors = cross.constructorStandings;
-    }
-
-    if (primaryDrivers.length > 0 || primaryConstructors.length > 0) {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        try {
-          window.localStorage.setItem(
-            snapshotKey,
-            JSON.stringify({
-              year,
-              round: primaryRound,
-              driverStandings: primaryDrivers,
-              constructorStandings: primaryConstructors,
-              verifiedAtIST: verifiedAtISTFast,
-              savedAtISO: new Date().toISOString(),
-            })
-          );
-        } catch {
-          // Ignore storage errors
-        }
-      }
-      return {
-        year,
-        round: primaryRound,
-        driverStandings: primaryDrivers,
-        constructorStandings: primaryConstructors,
-        verifiedAtIST: verifiedAtISTFast,
-        fromCache: false,
-      };
-    }
-  } catch {
-    // Fall through to Jolpica secondary source
-  }
-
-  const [driverJson, constructorJson, resultsJson] = await Promise.all([
+  // Primary authoritative source: Jolpica-F1 Standings + FULL Paginated Season Results
+  // so P1/P2/P3 podiums, Top 10s, Fastest Laps, DNFs & actual standingsSeason are 100% accurate.
+  let [driverJson, constructorJson] = await Promise.all([
     fetchWithResilience<any>(
       `https://api.jolpi.ca/ergast/f1/${year}/driverStandings.json`,
       {
@@ -2150,17 +2105,68 @@ export async function fetchF1StandingsBySeason(
         forceRefresh,
       }
     ),
-    fetchWithResilience<any>(
-      `https://api.jolpi.ca/ergast/f1/${year}/results.json?limit=100&offset=0`,
-      {
-        ttlMs,
-        cacheKey: `jolpica_${year}_race_results_p0`,
-        forceRefresh,
-      }
-    ),
   ]);
 
-  // Paginate remaining Jolpica race results so full 23/24-race seasons (500+ rows) never truncate
+  // If the requested year has not started yet (e.g., Jan 1 pre-season),
+  // dynamically fall back to Jolpica `current` (e.g., completed 2026 season) and read its real season year.
+  let standingsListObj = driverJson?.MRData?.StandingsTable?.StandingsLists?.[0];
+  let rawDriverStandings: any[] = Array.isArray(standingsListObj?.DriverStandings)
+    ? standingsListObj.DriverStandings
+    : [];
+  if (rawDriverStandings.length === 0 && year === currentYear) {
+    const [currDrv, currCon] = await Promise.all([
+      fetchWithResilience<any>('https://api.jolpi.ca/ergast/f1/current/driverStandings.json', {
+        ttlMs,
+        cacheKey: 'jolpica_current_driver_standings',
+        forceRefresh,
+      }),
+      fetchWithResilience<any>('https://api.jolpi.ca/ergast/f1/current/constructorStandings.json', {
+        ttlMs,
+        cacheKey: 'jolpica_current_constructor_standings',
+        forceRefresh,
+      }),
+    ]);
+    if (currDrv?.MRData?.StandingsTable?.StandingsLists?.[0]?.DriverStandings?.length > 0) {
+      driverJson = currDrv;
+      constructorJson = currCon || constructorJson;
+      standingsListObj = currDrv.MRData.StandingsTable.StandingsLists[0];
+      rawDriverStandings = standingsListObj.DriverStandings;
+    } else {
+      // Early-year pre-season before Round 1: dynamically fall back to previous completed season (currentYear - 1)
+      const prevYear = year - 1;
+      const [prevDrv, prevCon] = await Promise.all([
+        fetchWithResilience<any>(`https://api.jolpi.ca/ergast/f1/${prevYear}/driverStandings.json`, {
+          ttlMs,
+          cacheKey: `jolpica_${prevYear}_driver_standings`,
+          forceRefresh,
+        }),
+        fetchWithResilience<any>(`https://api.jolpi.ca/ergast/f1/${prevYear}/constructorStandings.json`, {
+          ttlMs,
+          cacheKey: `jolpica_${prevYear}_constructor_standings`,
+          forceRefresh,
+        }),
+      ]);
+      if (prevDrv?.MRData?.StandingsTable?.StandingsLists?.[0]?.DriverStandings?.length > 0) {
+        driverJson = prevDrv;
+        constructorJson = prevCon || constructorJson;
+        standingsListObj = prevDrv.MRData.StandingsTable.StandingsLists[0];
+        rawDriverStandings = standingsListObj.DriverStandings;
+      }
+    }
+  }
+
+  const actualSeasonYear =
+    Number(standingsListObj?.season || driverJson?.MRData?.StandingsTable?.season || year) || year;
+
+  // Paginate ALL race results for `actualSeasonYear` in gentle batches of 2 so Jolpica never truncates or 429s
+  const resultsJson = await fetchWithResilience<any>(
+    `https://api.jolpi.ca/ergast/f1/${actualSeasonYear}/results.json?limit=100&offset=0`,
+    {
+      ttlMs,
+      cacheKey: `jolpica_${actualSeasonYear}_race_results_p0`,
+      forceRefresh,
+    }
+  );
   const firstPageRaces: any[] = Array.isArray(resultsJson?.MRData?.RaceTable?.Races)
     ? resultsJson.MRData.RaceTable.Races
     : [];
@@ -2168,35 +2174,39 @@ export async function fetchF1StandingsBySeason(
   const allRaces: any[] = [...firstPageRaces];
   if (totalResults > 100) {
     const offsets: number[] = [];
-    for (let off = 100; off < Math.min(totalResults, 1000); off += 100) {
+    for (let off = 100; off < Math.min(totalResults, 1200); off += 100) {
       offsets.push(off);
     }
-    const extraPages = await Promise.all(
-      offsets.map((off) =>
-        fetchWithResilience<any>(
-          `https://api.jolpi.ca/ergast/f1/${year}/results.json?limit=100&offset=${off}`,
-          {
-            ttlMs,
-            cacheKey: `jolpica_${year}_race_results_p${off}`,
-            forceRefresh,
-          }
-        ).catch(() => null)
-      )
-    );
-    for (const pg of extraPages) {
-      const pgRaces = pg?.MRData?.RaceTable?.Races;
-      if (Array.isArray(pgRaces)) {
-        allRaces.push(...pgRaces);
+    for (let i = 0; i < offsets.length; i += 2) {
+      const batch = offsets.slice(i, i + 2);
+      const batchRes = await Promise.all(
+        batch.map((off) =>
+          fetchWithResilience<any>(
+            `https://api.jolpi.ca/ergast/f1/${actualSeasonYear}/results.json?limit=100&offset=${off}`,
+            {
+              ttlMs,
+              cacheKey: `jolpica_${actualSeasonYear}_race_results_p${off}`,
+              forceRefresh,
+            }
+          ).catch(() => null)
+        )
+      );
+      for (const pg of batchRes) {
+        const pgRaces = pg?.MRData?.RaceTable?.Races;
+        if (Array.isArray(pgRaces)) {
+          allRaces.push(...pgRaces);
+        }
       }
     }
   }
 
+  const hasCompleteRaceResults = allRaces.length > 0;
   const driverWinsByCode = new Map<string, number>();
   const driverPodiumsByCode = new Map<string, number>();
   const driverTop10sByCode = new Map<string, number>();
   const driverPolesByCode = new Map<string, number>();
   const driverFastestLapsByCode = new Map<string, number>();
-  const driverTopSpeedByCode = new Map<string, number>();
+  const driverDnfsByCode = new Map<string, number>();
   const constructorPodiumsByCode = new Map<string, number>();
   const constructorPolesByCode = new Map<string, number>();
 
@@ -2256,12 +2266,14 @@ export async function fetchF1StandingsBySeason(
         if (String(res?.FastestLap?.rank || '') === '1' && dCode) {
           driverFastestLapsByCode.set(dCode, (driverFastestLapsByCode.get(dCode) || 0) + 1);
         }
-        const avgSpeed = Number(res?.FastestLap?.AverageSpeed?.speed);
-        if (dCode && Number.isFinite(avgSpeed) && avgSpeed > 0) {
-          const prevMax = driverTopSpeedByCode.get(dCode) || 0;
-          if (avgSpeed > prevMax) {
-            driverTopSpeedByCode.set(dCode, Math.round(avgSpeed));
-          }
+        const statusStr = String(res?.status || '').trim();
+        if (
+          dCode &&
+          statusStr &&
+          statusStr !== 'Finished' &&
+          !statusStr.startsWith('+')
+        ) {
+          driverDnfsByCode.set(dCode, (driverDnfsByCode.get(dCode) || 0) + 1);
         }
       }
     }
@@ -2273,10 +2285,6 @@ export async function fetchF1StandingsBySeason(
     knownByCode.set(r.driverCode.toUpperCase(), r);
   }
 
-  const standingsListObj = driverJson?.MRData?.StandingsTable?.StandingsLists?.[0];
-  const rawDriverStandings: any[] = Array.isArray(standingsListObj?.DriverStandings)
-    ? standingsListObj.DriverStandings
-    : [];
   const roundStr = String(standingsListObj?.round || 'Final');
 
   const parsedDrivers: F1DriverStandingRow[] = [];
@@ -2294,15 +2302,16 @@ export async function fetchF1StandingsBySeason(
     const cMeta = resolveJolpicaConstructorMeta(cObj.constructorId, cObj.name);
     const pos = Number(item?.position) || i + 1;
     const pts = Number(item?.points ?? 0);
-    const wins = Math.max(
-      parseInt(String(item?.wins ?? '0'), 10) || 0,
-      driverWinsByCode.get(code) || 0
-    );
-    const podiums = Math.max(wins, driverPodiumsByCode.get(code) || 0);
-    const top10s = Math.max(podiums, driverTop10sByCode.get(code) || 0);
+    // ZERO mirrored/fallback-cloned stats: podiums, top10s, fastestLaps & dnfs come strictly from paginated results!
+    const apiWins = parseInt(String(item?.wins ?? '0'), 10) || 0;
+    const wins = hasCompleteRaceResults
+      ? Math.max(apiWins, driverWinsByCode.get(code) || 0)
+      : apiWins;
+    const podiums = driverPodiumsByCode.get(code) || 0;
+    const top10s = driverTop10sByCode.get(code) || 0;
     const poles = driverPolesByCode.get(code) || 0;
     const fastestLaps = driverFastestLapsByCode.get(code) || 0;
-    const topSpeedKph = driverTopSpeedByCode.get(code) || 0;
+    const dnfs = driverDnfsByCode.get(code) || 0;
     const fullName =
       `${dObj.givenName || ''} ${dObj.familyName || ''}`.trim() ||
       known?.driverName ||
@@ -2351,7 +2360,8 @@ export async function fetchF1StandingsBySeason(
       poles,
       top10s,
       fastestLaps,
-      topSpeedKph,
+      dnfs,
+      seasonYear: actualSeasonYear,
       points: pts,
       gapToLeader: gap,
     });
@@ -2425,25 +2435,23 @@ export async function fetchF1StandingsBySeason(
   }).toUpperCase();
 
   if (parsedDrivers.length > 0 || parsedConstructors.length > 0) {
-    const finalDrivers =
-      year === currentYear
-        ? (await crossVerifyF1StandingsWithOpenF1(parsedDrivers, parsedConstructors, forceRefresh)).driverStandings
-        : parsedDrivers;
-    const finalConstructors =
-      year === currentYear
-        ? (await crossVerifyF1StandingsWithOpenF1(parsedDrivers, parsedConstructors, forceRefresh)).constructorStandings
-        : parsedConstructors;
+    const crossVerified =
+      actualSeasonYear === currentYear
+        ? await crossVerifyF1StandingsWithOpenF1(parsedDrivers, parsedConstructors, forceRefresh)
+        : null;
+    const finalDrivers = crossVerified ? crossVerified.driverStandings : parsedDrivers;
+    const finalConstructors = crossVerified ? crossVerified.constructorStandings : parsedConstructors;
 
     if (typeof window !== 'undefined' && window.localStorage) {
       try {
         window.localStorage.setItem(
           snapshotKey,
           JSON.stringify({
-            year,
+            year: actualSeasonYear,
             round: roundStr,
             driverStandings: finalDrivers,
             constructorStandings: finalConstructors,
-            verifiedAtIST,
+            verifiedAtIST: verifiedAtISTFast,
             savedAtISO: new Date().toISOString(),
           })
         );
@@ -2452,11 +2460,11 @@ export async function fetchF1StandingsBySeason(
       }
     }
     return {
-      year,
+      year: actualSeasonYear,
       round: roundStr,
       driverStandings: finalDrivers,
       constructorStandings: finalConstructors,
-      verifiedAtIST,
+      verifiedAtIST: verifiedAtISTFast,
       fromCache: false,
     };
   }

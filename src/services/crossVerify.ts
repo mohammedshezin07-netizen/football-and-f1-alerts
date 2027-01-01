@@ -583,7 +583,7 @@ export async function crossVerifyF1StandingsWithOpenF1(
         constructorLogo: branding.logo,
         constructorColor: branding.color,
         wins: jWins,
-        podiums: jWins,
+        podiums: 0, // NEVER mirror wins into podiums when race-by-race results aren't loaded
         poles: 0,
         fastestLaps: 0,
         points: Math.max(jPts, Number(cd?.points_current ?? 0)),

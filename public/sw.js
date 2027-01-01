@@ -1,4 +1,4 @@
-const SW_VERSION = 'v2.7.7';
+const SW_VERSION = 'v2.7.8';
 const CACHE_NAME = `apex_pitch_${SW_VERSION}_shell`;
 const STATIC_ASSETS_CACHE = `apex_pitch_${SW_VERSION}_assets`;
 const ACTIVE_CACHES = new Set([CACHE_NAME, STATIC_ASSETS_CACHE]);
