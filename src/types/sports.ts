@@ -73,7 +73,9 @@ export interface F1DriverStandingRow {
   wins: number;
   podiums: number;
   poles: number;
+  top10s?: number;
   fastestLaps?: number;
+  topSpeedKph?: number;
   points: number;
   gapToLeader?: string;
 }
@@ -180,6 +182,7 @@ export interface F1DriverCareerStats {
   seasonWins?: number;
   seasonPodiums?: number;
   seasonPoles?: number;
+  seasonTop10s?: number;
   sprintPoints?: number;
   dnfs?: number;
   highestRaceFinish?: string;

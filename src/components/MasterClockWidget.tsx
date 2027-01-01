@@ -280,8 +280,13 @@ export const MasterClockWidget: React.FC<MasterClockWidgetProps> = ({
         {/* Top Row: Live Display */}
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0 flex items-center gap-2.5 flex-1">
-            <span
-              className="w-7 h-7 rounded-xl flex items-center justify-center shrink-0"
+            <button
+              type="button"
+              onClick={() => patch({ visible: false })}
+              data-testid="master-clock-dock-btn"
+              title="Dock Clock to Header"
+              aria-label="Dock Master Clock to Top Header"
+              className="w-7 h-7 rounded-xl flex items-center justify-center shrink-0 cursor-pointer active:scale-[0.94] transition-all"
               style={{
                 backgroundColor: 'var(--bg-card)',
                 border: '1px solid var(--border-subtle)',
@@ -295,7 +300,7 @@ export const MasterClockWidget: React.FC<MasterClockWidgetProps> = ({
               ) : (
                 <Clock className="w-3.5 h-3.5 stroke-[2]" />
               )}
-            </span>
+            </button>
 
             {prefs.mode === 'DIGITAL' && (
               <div className="min-w-0 flex items-baseline gap-2 flex-wrap">

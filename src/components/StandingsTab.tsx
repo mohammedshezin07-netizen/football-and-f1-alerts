@@ -535,6 +535,12 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
       constructorColor: row.constructorColor || profile.constructorColor,
       seasonPosition: row.position,
       seasonPoints: row.points,
+      seasonWins: row.wins,
+      seasonPodiums: row.podiums,
+      seasonPoles: row.poles,
+      seasonTop10s: row.top10s ?? 0,
+      fastestLaps: row.fastestLaps ?? profile.fastestLaps,
+      topSpeedKph: row.topSpeedKph ?? profile.topSpeedKph,
     });
   };
 

@@ -786,6 +786,30 @@ export default function App() {
   const handleArmDualClashAlarms = (clash: ClashPair) => {
     if (clash.isCompleted) return;
 
+    const secondEventId = clash.secondFootballMatchId || clash.f1SessionId;
+    const isAlreadyBothArmed =
+      armedAlarms.some((a) => a.id === clash.footballMatchId) &&
+      armedAlarms.some((a) => a.id === secondEventId);
+    const labels = getPlatformAlarmLabels();
+
+    // True 2-way toggle: second tap cancels & removes both saved alerts immediately
+    if (isAlreadyBothArmed) {
+      setArmedAlarms((prev) =>
+        prev.filter(
+          (a) => a.id !== clash.footballMatchId && a.id !== secondEventId
+        )
+      );
+      void cancelSamsungMatchAlarm(clash.footballMatchId);
+      void cancelSamsungMatchAlarm(secondEventId);
+      setPushBanner({
+        sport: clash.clashType === 'FOOTBALL_VS_FOOTBALL' ? 'FOOTBALL' : 'F1',
+        title: labels.removedTitle,
+        message: `Dual alert cancelled for ${clash.footballInfo.homeCode} vs ${clash.footballInfo.awayCode}.`,
+        timestampIST: formatISTClock(),
+      });
+      return;
+    }
+
     const fbAlarm: ArmedAlarm = {
       id: clash.footballMatchId,
       sport: 'FOOTBALL',
@@ -875,7 +899,6 @@ export default function App() {
       return [fbAlarm, f1Alarm, ...filtered];
     });
 
-    const labels = getPlatformAlarmLabels();
     void setSamsungMatchAlarm({
       eventId: fbAlarm.id,
       title: fbAlarm.title,

@@ -122,6 +122,51 @@ interface ScheduleTabProps {
   ) => void;
 }
 
+const SCHEDULE_FILTERS_STORAGE_KEY = 'apex_pitch_verified_v5_schedule_filters_v1';
+
+interface PersistedScheduleFilters {
+  sportFilter: SportFilter;
+  selectedTeamCode: string;
+  customSports: Array<'FOOTBALL' | 'F1'>;
+  customTeamCodes: string[];
+}
+
+function loadScheduleFilters(): PersistedScheduleFilters {
+  const defaults: PersistedScheduleFilters = {
+    sportFilter: 'ALL',
+    selectedTeamCode: 'ALL_TEAMS',
+    customSports: ['FOOTBALL', 'F1'],
+    customTeamCodes: ['MCI', 'SAN', 'KBFC'],
+  };
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = window.localStorage.getItem(SCHEDULE_FILTERS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<PersistedScheduleFilters>;
+    return {
+      sportFilter:
+        parsed.sportFilter === 'ALL' ||
+        parsed.sportFilter === 'FOOTBALL' ||
+        parsed.sportFilter === 'F1'
+          ? parsed.sportFilter
+          : 'ALL',
+      selectedTeamCode:
+        typeof parsed.selectedTeamCode === 'string' && parsed.selectedTeamCode
+          ? parsed.selectedTeamCode
+          : 'ALL_TEAMS',
+      customSports:
+        Array.isArray(parsed.customSports) && parsed.customSports.length > 0
+          ? parsed.customSports
+          : ['FOOTBALL', 'F1'],
+      customTeamCodes: Array.isArray(parsed.customTeamCodes)
+        ? parsed.customTeamCodes
+        : ['MCI', 'SAN', 'KBFC'],
+    };
+  } catch {
+    return defaults;
+  }
+}
+
 export const ScheduleTab: React.FC<ScheduleTabProps> = ({
   matches,
   f1Weekends,
@@ -141,9 +186,28 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
   clashSettings: externalClashSettings,
   onUpdateClashSettings,
 }) => {
+  const [initialFilters] = useState<PersistedScheduleFilters>(() => loadScheduleFilters());
   const [timeWindow, setTimeWindow] = useState<TimeWindow>('THIS_WEEK');
-  const [sportFilter, setSportFilter] = useState<SportFilter>('ALL');
-  const [selectedTeamCode, setSelectedTeamCode] = useState<string>('ALL_TEAMS');
+  const [sportFilter, setSportFilter] = useState<SportFilter>(initialFilters.sportFilter);
+  const [selectedTeamCode, setSelectedTeamCode] = useState<string>(initialFilters.selectedTeamCode);
+  const [customSports, setCustomSports] = useState<Array<'FOOTBALL' | 'F1'>>(initialFilters.customSports);
+  const [customTeamCodes, setCustomTeamCodes] = useState<string[]>(initialFilters.customTeamCodes);
+  const [showCustomFeedModal, setShowCustomFeedModal] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const payload: PersistedScheduleFilters = {
+        sportFilter,
+        selectedTeamCode,
+        customSports,
+        customTeamCodes,
+      };
+      window.localStorage.setItem(SCHEDULE_FILTERS_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [sportFilter, selectedTeamCode, customSports, customTeamCodes]);
   const [teamSearchQuery, setTeamSearchQuery] = useState<string>('');
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -243,25 +307,42 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
     [allTeams, followedTeamCodes]
   );
 
-  const filteredMatches = useMemo(
-    () =>
-      filterFootballMatches(
+  const filteredMatches = useMemo(() => {
+    if (selectedTeamCode === 'CUSTOM') {
+      if (!customSports.includes('FOOTBALL')) return [];
+      const base = filterFootballMatches(
         matches,
         timeWindow,
-        sportFilter,
-        selectedTeamCode,
+        'FOOTBALL',
+        'ALL_TEAMS',
         followedTeamCodes,
         teamSearchQuery
-      ),
-    [
+      );
+      if (customTeamCodes.length === 0) return base;
+      return base.filter(
+        (m) =>
+          customTeamCodes.includes(m.homeTeam.code) ||
+          customTeamCodes.includes(m.awayTeam.code)
+      );
+    }
+    return filterFootballMatches(
       matches,
       timeWindow,
       sportFilter,
       selectedTeamCode,
       followedTeamCodes,
-      teamSearchQuery,
-    ]
-  );
+      teamSearchQuery
+    );
+  }, [
+    matches,
+    timeWindow,
+    sportFilter,
+    selectedTeamCode,
+    followedTeamCodes,
+    teamSearchQuery,
+    customSports,
+    customTeamCodes,
+  ]);
 
   // Auto-focus search input when user taps the compact search icon button
   useEffect(() => {
@@ -402,7 +483,8 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
   }, [activeF1SeasonCalendar, selectedWeekendModal]);
 
   const filteredWeekends = useMemo(() => {
-    if (sportFilter === 'FOOTBALL') return [];
+    if (sportFilter === 'FOOTBALL' && selectedTeamCode !== 'CUSTOM') return [];
+    if (selectedTeamCode === 'CUSTOM' && !customSports.includes('F1')) return [];
     const normalizedQuery = teamSearchQuery.trim();
     if (normalizedQuery.length > 0) {
       const f1Teams = allTeams.filter((t) => t.sport === 'F1');
@@ -441,8 +523,10 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
     return filterF1Weekends(
       activeF1SeasonCalendar,
       timeWindow,
-      sportFilter,
-      selectedTeamCode === 'ALL_TEAMS' ? 'ALL_FOLLOWED' : selectedTeamCode,
+      selectedTeamCode === 'CUSTOM' ? 'F1' : sportFilter,
+      selectedTeamCode === 'ALL_TEAMS' || selectedTeamCode === 'CUSTOM'
+        ? 'ALL_FOLLOWED'
+        : selectedTeamCode,
       f1ConstructorCodes
     );
   }, [
@@ -454,6 +538,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
     selectedF1Season,
     teamSearchQuery,
     allTeams,
+    customSports,
   ]);
 
   // Adjustable Clash Detector (Match × Match, Match × F1, or All Collisions)
@@ -819,8 +904,176 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
               </button>
             );
           })}
+
+          <span className="h-4 w-[1px] bg-[#1E2028] shrink-0 mx-0.5" />
+
+          {/* Minimal Custom Filter ("My Feed") Pill */}
+          <div className="inline-flex items-center shrink-0">
+            <button
+              type="button"
+              data-testid="custom-feed-filter-btn"
+              onClick={() => {
+                if (selectedTeamCode === 'CUSTOM') {
+                  setShowCustomFeedModal(true);
+                } else {
+                  setSelectedTeamCode('CUSTOM');
+                  setSportFilter('ALL');
+                }
+              }}
+              aria-pressed={selectedTeamCode === 'CUSTOM'}
+              className={`min-h-[30px] pl-2.5 pr-2 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all cursor-pointer ${
+                selectedTeamCode === 'CUSTOM'
+                  ? 'bg-emerald-500 text-[#0A0A0C] font-bold'
+                  : 'bg-[#181A20] text-[#F8FAFC] border border-[#1E2028] hover:border-emerald-500/40'
+              }`}
+            >
+              <SlidersHorizontal className="w-3 h-3 stroke-[2]" />
+              <span>My Feed</span>
+            </button>
+            {selectedTeamCode === 'CUSTOM' && (
+              <button
+                type="button"
+                onClick={() => setShowCustomFeedModal(true)}
+                aria-label="Edit My Feed clubs and sports"
+                className="ml-1 h-[30px] w-[30px] rounded-full bg-[#181A20] border border-emerald-500/40 text-emerald-400 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <Settings2 className="w-3 h-3" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
+
+      {/* Lightweight Custom "My Feed" Checklist Modal */}
+      {showCustomFeedModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Customize My Feed"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="w-full max-w-[430px] max-h-[82vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-[#1E2028] bg-[#121316] text-[#F8FAFC] p-4 space-y-4 shadow-2xl pb-[calc(1rem+env(safe-area-inset-bottom))]">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-display text-sm font-extrabold">Customize My Feed</h3>
+                <p className="text-[11px] text-[#8E95A5]">
+                  Pick the exact sports &amp; clubs shown in your Custom view.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCustomFeedModal(false)}
+                aria-label="Close My Feed editor"
+                className="w-8 h-8 rounded-full border border-[#1E2028] bg-[#181A20] flex items-center justify-center text-[#8E95A5] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#8E95A5]">
+                Sports
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { id: 'FOOTBALL', label: 'Football' },
+                    { id: 'F1', label: 'Formula 1' },
+                  ] as const
+                ).map((sp) => {
+                  const checked = customSports.includes(sp.id);
+                  return (
+                    <button
+                      key={sp.id}
+                      type="button"
+                      onClick={() =>
+                        setCustomSports((prev) =>
+                          prev.includes(sp.id)
+                            ? prev.filter((x) => x !== sp.id)
+                            : [...prev, sp.id]
+                        )
+                      }
+                      className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-between cursor-pointer ${
+                        checked
+                          ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                          : 'bg-[#181A20] border-[#1E2028] text-[#8E95A5]'
+                      }`}
+                    >
+                      <span>{sp.label}</span>
+                      {checked && <Check className="w-3.5 h-3.5" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8E95A5]">
+                  Football Clubs ({customTeamCodes.length} selected)
+                </span>
+                {customTeamCodes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomTeamCodes([])}
+                    className="text-[10px] font-semibold text-amber-400 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 max-h-[260px] overflow-y-auto pr-0.5">
+                {allTeams
+                  .filter((t) => t.sport === 'FOOTBALL')
+                  .map((team) => {
+                    const checked = customTeamCodes.includes(team.code);
+                    return (
+                      <button
+                        key={team.code}
+                        type="button"
+                        onClick={() =>
+                          setCustomTeamCodes((prev) =>
+                            prev.includes(team.code)
+                              ? prev.filter((c) => c !== team.code)
+                              : [...prev, team.code]
+                          )
+                        }
+                        className={`px-2.5 py-2 rounded-xl border text-[11px] font-semibold flex items-center gap-2 text-left cursor-pointer ${
+                          checked
+                            ? 'bg-emerald-500/15 border-emerald-500/40 text-[#F8FAFC]'
+                            : 'bg-[#181A20] border-[#1E2028] text-[#8E95A5]'
+                        }`}
+                      >
+                        {team.logoUrl && (
+                          <OfficialLogo
+                            src={team.logoUrl}
+                            alt={team.shortName}
+                            size="xs"
+                            fallbackCode={team.code}
+                          />
+                        )}
+                        <span className="truncate flex-1">{team.shortName}</span>
+                        {checked && <Check className="w-3 h-3 text-emerald-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedTeamCode('CUSTOM');
+                setSportFilter('ALL');
+                setShowCustomFeedModal(false);
+              }}
+              className="w-full py-2.5 rounded-xl bg-emerald-500 text-[#0A0A0C] text-xs font-extrabold cursor-pointer"
+            >
+              Apply My Feed
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* BULK CALENDAR EXPORT MODAL (OPTION A: ARMED SESSIONS ONLY | OPTION B: FULL SEASON / WEEKEND SCHEDULE) */}
       {showExportCalendarModal && (
@@ -1408,6 +1661,8 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                                         e.stopPropagation();
                                         onArmDualClashAlarms(clash);
                                       }}
+                                      aria-pressed={bothArmed}
+                                      title={bothArmed ? 'Tap to cancel dual alert' : 'Set dual alert'}
                                       className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                                         bothArmed
                                           ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
@@ -1415,7 +1670,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                                       }`}
                                     >
                                       <Bell className="w-2.5 h-2.5 stroke-[2]" />
-                                      <span>{bothArmed ? 'Reminders Set' : 'Set Dual Alert'}</span>
+                                      <span>{bothArmed ? 'Alert Set ✓' : 'Set Dual Alert'}</span>
                                     </button>
                                   )}
 

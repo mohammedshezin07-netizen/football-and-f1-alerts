@@ -496,21 +496,84 @@ export async function crossVerifyF1StandingsWithOpenF1(
     };
   });
 
-  // If ESPN returned empty drivers but OpenF1 has championship_drivers, construct from OpenF1!
+  // If ESPN returned empty drivers but OpenF1 has championship_drivers,
+  // dynamically enrich any missing OpenF1 driver metadata (e.g., #31, #22, #50)
+  // from Jolpica driverStandings / drivers.json (current + previous season) — ZERO hardcoding!
   if (enrichedDrivers.length === 0 && Array.isArray(champDrivers) && champDrivers.length > 0) {
+    const currYear = new Date().getUTCFullYear();
+    const [jStandingsCurr, jStandingsPrev, jDriversCurr, jDriversPrev] = await Promise.all([
+      fetchWithResilience<any>(`https://api.jolpi.ca/ergast/f1/${currYear}/driverStandings.json`, {
+        ttlMs: TTL_SCHEDULE_ROSTER_MS,
+        cacheKey: `jolpica_cv_standings_${currYear}`,
+        forceRefresh,
+      }).catch(() => null),
+      fetchWithResilience<any>(`https://api.jolpi.ca/ergast/f1/${currYear - 1}/driverStandings.json`, {
+        ttlMs: TTL_SCHEDULE_ROSTER_MS,
+        cacheKey: `jolpica_cv_standings_${currYear - 1}`,
+        forceRefresh,
+      }).catch(() => null),
+      fetchWithResilience<any>(`https://api.jolpi.ca/ergast/f1/${currYear}/drivers.json`, {
+        ttlMs: TTL_SCHEDULE_ROSTER_MS,
+        cacheKey: `jolpica_cv_drivers_${currYear}`,
+        forceRefresh,
+      }).catch(() => null),
+      fetchWithResilience<any>(`https://api.jolpi.ca/ergast/f1/${currYear - 1}/drivers.json`, {
+        ttlMs: TTL_SCHEDULE_ROSTER_MS,
+        cacheKey: `jolpica_cv_drivers_${currYear - 1}`,
+        forceRefresh,
+      }).catch(() => null),
+    ]);
+
+    const jStandingByNum = new Map<number, any>();
+    for (const sSrc of [jStandingsPrev, jStandingsCurr]) {
+      const jList = sSrc?.MRData?.StandingsTable?.StandingsLists?.[0]?.DriverStandings;
+      if (Array.isArray(jList)) {
+        for (const entry of jList) {
+          const pn = Number(entry?.Driver?.permanentNumber);
+          if (pn > 0) jStandingByNum.set(pn, entry);
+        }
+      }
+    }
+    const jDriverByNum = new Map<number, any>();
+    for (const src of [jDriversPrev, jDriversCurr]) {
+      const list = src?.MRData?.DriverTable?.Drivers;
+      if (Array.isArray(list)) {
+        for (const drv of list) {
+          const pn = Number(drv?.permanentNumber);
+          if (pn > 0) jDriverByNum.set(pn, drv);
+        }
+      }
+    }
+
     enrichedDrivers = champDrivers.map((cd, idx) => {
       const num = Number(cd?.driver_number);
       const meta = driverMetaByNum.get(num) || {};
-      const code = String(meta?.name_acronym || `D${num}`).toUpperCase();
-      const branding = resolveConstructorBranding(meta?.team_name || '', meta?.team_colour);
+      const jEntry = jStandingByNum.get(num);
+      const jDriver = jEntry?.Driver || jDriverByNum.get(num);
+      const jTeamName = jEntry?.Constructors?.[0]?.name || '';
+      const jFullName = jDriver
+        ? `${jDriver.givenName || ''} ${jDriver.familyName || ''}`.trim()
+        : '';
+      const code = String(
+        meta?.name_acronym || jDriver?.code || jDriver?.familyName?.slice(0, 3) || `D${num}`
+      ).toUpperCase();
+      const resolvedName = String(
+        meta?.full_name || meta?.broadcast_name || jFullName || `Driver #${num}`
+      );
+      const branding = resolveConstructorBranding(
+        meta?.team_name || jTeamName || '',
+        meta?.team_colour
+      );
+      const jWins = parseInt(jEntry?.wins || '0', 10) || 0;
+      const jPts = Number(jEntry?.points ?? cd?.points_current ?? 0);
       return {
-        position: Number(cd?.position_current) || idx + 1,
-        rank: Number(cd?.position_current) || idx + 1,
-        driverId: code.toLowerCase(),
+        position: Number(jEntry?.position) || Number(cd?.position_current) || idx + 1,
+        rank: Number(jEntry?.position) || Number(cd?.position_current) || idx + 1,
+        driverId: String(jDriver?.driverId || code.toLowerCase()),
         driverCode: code,
-        driverName: String(meta?.full_name || meta?.broadcast_name || `Driver #${num}`),
+        driverName: resolvedName,
         driverNumber: num,
-        nationality: '',
+        nationality: String(jDriver?.nationality || ''),
         flagUrl: '',
         headshotUrl: meta?.headshot_url ? String(meta.headshot_url).replace(/\.transform\/1col\/image\.png$/i, '') : '',
         rosterStatus: 'ACTIVE',
@@ -519,11 +582,11 @@ export async function crossVerifyF1StandingsWithOpenF1(
         constructorName: branding.name,
         constructorLogo: branding.logo,
         constructorColor: branding.color,
-        wins: 0,
-        podiums: 0,
+        wins: jWins,
+        podiums: jWins,
         poles: 0,
         fastestLaps: 0,
-        points: Number(cd?.points_current ?? 0),
+        points: Math.max(jPts, Number(cd?.points_current ?? 0)),
         gapToLeader: idx === 0 ? 'LEADER' : '',
       };
     });

@@ -562,7 +562,7 @@ export const DriverCareerProfileModal: React.FC<DriverCareerProfileModalProps> =
               <div className="p-2.5 rounded-xl bg-[#181A20] border border-[#1E2028]">
                 <div className="text-[10px] text-[#8E95A5] uppercase">Rank</div>
                 <div className="text-base font-bold text-[#F8FAFC]">
-                  P{liveStats.seasonPosition}
+                  {liveStats.seasonPosition > 0 ? `P${liveStats.seasonPosition}` : '—'}
                 </div>
               </div>
               <div className="p-2.5 rounded-xl bg-[#181A20] border border-[#1E2028]">
@@ -584,8 +584,29 @@ export const DriverCareerProfileModal: React.FC<DriverCareerProfileModalProps> =
                   Top Speed
                 </div>
                 <div className="text-base font-bold text-[#F8FAFC]">
-                  {liveStats.topSpeedKph}
+                  {liveStats.topSpeedKph > 0 ? liveStats.topSpeedKph : '—'}
                 </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-center tabular-nums text-xs">
+              <div className="px-2.5 py-2 rounded-lg bg-[#181A20] border border-[#1E2028] flex flex-col items-center">
+                <span className="text-[9px] uppercase text-[#8E95A5]">Wins</span>
+                <span className="font-bold text-emerald-400">
+                  {liveStats.seasonWins ?? 0}
+                </span>
+              </div>
+              <div className="px-2.5 py-2 rounded-lg bg-[#181A20] border border-[#1E2028] flex flex-col items-center">
+                <span className="text-[9px] uppercase text-[#8E95A5]">Podiums</span>
+                <span className="font-bold text-[#F8FAFC]">
+                  {liveStats.seasonPodiums ?? 0}
+                </span>
+              </div>
+              <div className="px-2.5 py-2 rounded-lg bg-[#181A20] border border-[#1E2028] flex flex-col items-center">
+                <span className="text-[9px] uppercase text-[#8E95A5]">Top 10s</span>
+                <span className="font-bold text-amber-300">
+                  {liveStats.seasonTop10s ?? 0}
+                </span>
               </div>
             </div>
 
