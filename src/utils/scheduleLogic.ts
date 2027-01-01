@@ -738,7 +738,8 @@ export function filterFootballMatches(
 
     let matchesWindow = false;
     if (timeWindow === 'ALL_UPCOMING') {
-      matchesWindow = true;
+      // Strictly upcoming or currently LIVE fixtures (completed FT matches live in Past / Archive)
+      matchesWindow = !isFinished;
     } else if (timeWindow === 'PAST_RESULTS') {
       matchesWindow = isFinished;
     } else if (timeWindow === 'THIS_WEEK') {
@@ -885,7 +886,8 @@ export function filterF1Weekends(
 
     let matchesWindow = false;
     if (timeWindow === 'ALL_UPCOMING') {
-      matchesWindow = true;
+      // Strictly upcoming or live F1 weekends (completed GPs live in Past / Archive)
+      matchesWindow = !isCompleted;
     } else if (timeWindow === 'PAST_RESULTS') {
       matchesWindow = isCompleted;
     } else if (timeWindow === 'THIS_WEEK') {

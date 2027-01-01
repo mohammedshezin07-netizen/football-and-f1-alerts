@@ -125,21 +125,42 @@ interface ScheduleTabProps {
   quickClubCodes?: string[];
 }
 
-const SCHEDULE_FILTERS_STORAGE_KEY = 'apex_pitch_verified_v5_schedule_filters_v1';
+export type ScheduleFilter =
+  | { type: 'ALL_SPORTS' }
+  | { type: 'FOOTBALL' }
+  | { type: 'F1' }
+  | { type: 'ALL_CLUBS' }
+  | { type: 'MY_FEED' }
+  | { type: 'CLUB'; clubId: string };
+
+const SCHEDULE_FILTERS_STORAGE_KEY = 'apex_pitch_verified_v5_schedule_filter_v2';
 
 interface PersistedScheduleFilters {
-  sportFilter: SportFilter;
-  selectedTeamCode: string;
+  filter: ScheduleFilter;
   customSports: Array<'FOOTBALL' | 'F1'>;
   customTeamCodes: string[];
 }
 
+function isValidScheduleFilter(raw: unknown): raw is ScheduleFilter {
+  if (!raw || typeof raw !== 'object') return false;
+  const f = raw as Record<string, unknown>;
+  if (
+    f.type === 'ALL_SPORTS' ||
+    f.type === 'FOOTBALL' ||
+    f.type === 'F1' ||
+    f.type === 'ALL_CLUBS' ||
+    f.type === 'MY_FEED'
+  ) {
+    return true;
+  }
+  return f.type === 'CLUB' && typeof f.clubId === 'string' && f.clubId.trim().length > 0;
+}
+
 function loadScheduleFilters(): PersistedScheduleFilters {
   const defaults: PersistedScheduleFilters = {
-    sportFilter: 'ALL',
-    selectedTeamCode: 'ALL_TEAMS',
+    filter: { type: 'ALL_SPORTS' },
     customSports: ['FOOTBALL', 'F1'],
-    customTeamCodes: ['MCI', 'SAN', 'KBFC'],
+    customTeamCodes: [],
   };
   if (typeof window === 'undefined') return defaults;
   try {
@@ -147,23 +168,15 @@ function loadScheduleFilters(): PersistedScheduleFilters {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<PersistedScheduleFilters>;
     return {
-      sportFilter:
-        parsed.sportFilter === 'ALL' ||
-        parsed.sportFilter === 'FOOTBALL' ||
-        parsed.sportFilter === 'F1'
-          ? parsed.sportFilter
-          : 'ALL',
-      selectedTeamCode:
-        typeof parsed.selectedTeamCode === 'string' && parsed.selectedTeamCode
-          ? parsed.selectedTeamCode
-          : 'ALL_TEAMS',
-      customSports:
-        Array.isArray(parsed.customSports) && parsed.customSports.length > 0
-          ? parsed.customSports
-          : ['FOOTBALL', 'F1'],
+      filter: isValidScheduleFilter(parsed.filter)
+        ? parsed.filter
+        : { type: 'ALL_SPORTS' },
+      customSports: Array.isArray(parsed.customSports)
+        ? parsed.customSports.filter((s): s is 'FOOTBALL' | 'F1' => s === 'FOOTBALL' || s === 'F1')
+        : ['FOOTBALL', 'F1'],
       customTeamCodes: Array.isArray(parsed.customTeamCodes)
-        ? parsed.customTeamCodes
-        : ['MCI', 'SAN', 'KBFC'],
+        ? parsed.customTeamCodes.filter((c): c is string => typeof c === 'string' && c.length > 0)
+        : [],
     };
   } catch {
     return defaults;
@@ -193,18 +206,43 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
 }) => {
   const [initialFilters] = useState<PersistedScheduleFilters>(() => loadScheduleFilters());
   const [timeWindow, setTimeWindow] = useState<TimeWindow>('THIS_WEEK');
-  const [sportFilter, setSportFilter] = useState<SportFilter>(initialFilters.sportFilter);
-  const [selectedTeamCode, setSelectedTeamCode] = useState<string>(initialFilters.selectedTeamCode);
+  // Single-source-of-truth unified filter state machine (zero competing states!)
+  const [scheduleFilter, setScheduleFilter] = useState<ScheduleFilter>(initialFilters.filter);
   const [customSports, setCustomSports] = useState<Array<'FOOTBALL' | 'F1'>>(initialFilters.customSports);
   const [customTeamCodes, setCustomTeamCodes] = useState<string[]>(initialFilters.customTeamCodes);
   const [showCustomFeedModal, setShowCustomFeedModal] = useState<boolean>(false);
+
+  // Pure derived read-only projections (impossible to go out of sync with scheduleFilter!)
+  const sportFilter: SportFilter =
+    scheduleFilter.type === 'F1'
+      ? 'F1'
+      : scheduleFilter.type === 'FOOTBALL' ||
+        scheduleFilter.type === 'ALL_CLUBS' ||
+        scheduleFilter.type === 'CLUB'
+      ? 'FOOTBALL'
+      : 'ALL';
+  const selectedTeamCode: string =
+    scheduleFilter.type === 'MY_FEED'
+      ? 'CUSTOM'
+      : scheduleFilter.type === 'CLUB'
+      ? scheduleFilter.clubId
+      : 'ALL_TEAMS';
+  const showFootballSection =
+    scheduleFilter.type === 'ALL_SPORTS' ||
+    scheduleFilter.type === 'FOOTBALL' ||
+    scheduleFilter.type === 'ALL_CLUBS' ||
+    scheduleFilter.type === 'CLUB' ||
+    (scheduleFilter.type === 'MY_FEED' && customSports.includes('FOOTBALL'));
+  const showF1Section =
+    scheduleFilter.type === 'ALL_SPORTS' ||
+    scheduleFilter.type === 'F1' ||
+    (scheduleFilter.type === 'MY_FEED' && customSports.includes('F1'));
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
       const payload: PersistedScheduleFilters = {
-        sportFilter,
-        selectedTeamCode,
+        filter: scheduleFilter,
         customSports,
         customTeamCodes,
       };
@@ -212,7 +250,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
     } catch {
       // Ignore storage quota errors
     }
-  }, [sportFilter, selectedTeamCode, customSports, customTeamCodes]);
+  }, [scheduleFilter, customSports, customTeamCodes]);
   const [teamSearchQuery, setTeamSearchQuery] = useState<string>('');
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -275,7 +313,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
   // Reset pagination when filters change so users always start at the top of the new view
   useEffect(() => {
     setVisibleMatchLimit(30);
-  }, [timeWindow, sportFilter, selectedTeamCode, teamSearchQuery]);
+  }, [timeWindow, scheduleFilter, teamSearchQuery]);
 
   // Sync dynamic F1 calendar from OpenF1 when season changes
   useEffect(() => {
@@ -387,18 +425,8 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
     }
   }, [isSearchOpen]);
 
-  // Keep quick-filter clubs (MCI, SAN, KBFC) selectable regardless of follow toggle
-  const QUICK_FILTER_CLUB_CODES = new Set(['MCI', 'SAN', 'KBFC']);
-  useEffect(() => {
-    if (
-      selectedTeamCode !== 'ALL_FOLLOWED' &&
-      selectedTeamCode !== 'ALL_TEAMS' &&
-      !QUICK_FILTER_CLUB_CODES.has(selectedTeamCode) &&
-      !followedTeamCodes.includes(selectedTeamCode)
-    ) {
-      setSelectedTeamCode('ALL_TEAMS');
-    }
-  }, [followedTeamCodes, selectedTeamCode]);
+  // NOTE: Legacy rogue useEffect that reset selectedTeamCode when not in followedTeamCodes
+  // has been removed permanently because it silently overwrote My Feed ('MY_FEED') on every render!
 
   // For Formula 1 calendar display, use the selected season's full calendar enriched with any synced sessions and post-penalty starting grids
   const activeF1SeasonCalendar = useMemo(() => {
@@ -847,26 +875,20 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {(
             [
-              { id: 'ALL', label: 'All Sports' },
-              { id: 'FOOTBALL', label: 'Football' },
-              { id: 'F1', label: 'Formula 1' },
+              { type: 'ALL_SPORTS', label: 'All Sports' },
+              { type: 'FOOTBALL', label: 'Football' },
+              { type: 'F1', label: 'Formula 1' },
             ] as const
           ).map((sport) => {
-            const active =
-              sportFilter === sport.id &&
-              (selectedTeamCode === 'ALL_TEAMS' ||
-                selectedTeamCode === 'ALL_FOLLOWED');
+            const active = scheduleFilter.type === sport.type;
             return (
               <button
-                key={sport.id}
+                key={sport.type}
                 type="button"
-                onClick={() => {
-                  setSportFilter(sport.id);
-                  setSelectedTeamCode('ALL_TEAMS');
-                }}
+                onClick={() => setScheduleFilter({ type: sport.type })}
                 className={`min-h-[30px] px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 active:scale-[0.97] transition-all cursor-pointer ${
                   active
-                    ? sport.id === 'F1'
+                    ? sport.type === 'F1'
                       ? 'bg-[#E10600] text-[#F8FAFC]'
                       : 'bg-[#F8FAFC] text-[#0A0A0C]'
                     : 'bg-[#181A20] text-[#8E95A5] hover:text-[#F8FAFC] border border-[#1E2028]'
@@ -882,12 +904,9 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
           <button
             type="button"
             data-testid="filter-all-teams-btn"
-            onClick={() => {
-              setSelectedTeamCode('ALL_TEAMS');
-              setSportFilter('FOOTBALL');
-            }}
+            onClick={() => setScheduleFilter({ type: 'ALL_CLUBS' })}
             className={`min-h-[30px] px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 active:scale-[0.97] transition-all cursor-pointer ${
-              selectedTeamCode === 'ALL_TEAMS' && sportFilter === 'FOOTBALL'
+              scheduleFilter.type === 'ALL_CLUBS'
                 ? 'bg-[#F8FAFC] text-[#0A0A0C] font-bold'
                 : 'bg-[#181A20] text-[#8E95A5] hover:text-[#F8FAFC] border border-[#1E2028]'
             }`}
@@ -898,20 +917,20 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
           {quickClubCodes.map((code) => {
             const clubObj = allTeams.find((t) => t.code === code && t.sport === 'FOOTBALL');
             if (!clubObj) return null;
-            const isSelected = selectedTeamCode === clubObj.code;
+            const isSelected =
+              scheduleFilter.type === 'CLUB' && scheduleFilter.clubId === clubObj.code;
             return (
               <button
                 key={clubObj.code}
                 type="button"
                 data-testid={`quick-club-${clubObj.code.toLowerCase()}`}
-                onClick={() => {
-                  if (isSelected) {
-                    setSelectedTeamCode('ALL_TEAMS');
-                  } else {
-                    setSelectedTeamCode(clubObj.code);
-                    setSportFilter('FOOTBALL');
-                  }
-                }}
+                onClick={() =>
+                  setScheduleFilter(
+                    isSelected
+                      ? { type: 'ALL_CLUBS' }
+                      : { type: 'CLUB', clubId: clubObj.code }
+                  )
+                }
                 aria-pressed={isSelected}
                 className={`min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all cursor-pointer ${
                   isSelected
@@ -939,16 +958,15 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
               data-testid="custom-feed-filter-btn"
               onClick={(e) => {
                 e.stopPropagation();
-                if (selectedTeamCode === 'CUSTOM') {
+                if (scheduleFilter.type === 'MY_FEED') {
                   setShowCustomFeedModal(true);
                 } else {
-                  setSelectedTeamCode('CUSTOM');
-                  setSportFilter('ALL');
+                  setScheduleFilter({ type: 'MY_FEED' });
                 }
               }}
-              aria-pressed={selectedTeamCode === 'CUSTOM'}
+              aria-pressed={scheduleFilter.type === 'MY_FEED'}
               className={`min-h-[30px] pl-2.5 pr-2 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all cursor-pointer ${
-                selectedTeamCode === 'CUSTOM'
+                scheduleFilter.type === 'MY_FEED'
                   ? 'bg-emerald-500 text-[#0A0A0C] font-bold'
                   : 'bg-[#181A20] text-[#F8FAFC] border border-[#1E2028] hover:border-emerald-500/40'
               }`}
@@ -966,7 +984,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
               aria-label="Customize My Feed clubs and sports"
               title="Customize My Feed"
               className={`ml-1 h-[30px] w-[30px] rounded-full border flex items-center justify-center shrink-0 active:scale-[0.95] transition-all cursor-pointer ${
-                selectedTeamCode === 'CUSTOM'
+                scheduleFilter.type === 'MY_FEED'
                   ? 'bg-[#181A20] border-emerald-500/50 text-emerald-400'
                   : 'bg-[#181A20] border-[#1E2028] text-[#8E95A5] hover:text-[#F8FAFC]'
               }`}
@@ -1103,8 +1121,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
             <button
               type="button"
               onClick={() => {
-                setSelectedTeamCode('CUSTOM');
-                setSportFilter('ALL');
+                setScheduleFilter({ type: 'MY_FEED' });
                 setShowCustomFeedModal(false);
               }}
               className="w-full py-2.5 rounded-xl bg-emerald-500 text-[#0A0A0C] text-xs font-extrabold cursor-pointer"
@@ -1955,9 +1972,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
       )}
 
       {/* SECTION 1: FOOTBALL FIXTURES (CLEAN 3-COLUMN APPLE SPORTS / FOTMOB LAYOUT) */}
-      {(selectedTeamCode === 'CUSTOM'
-        ? customSports.includes('FOOTBALL')
-        : sportFilter === 'ALL' || sportFilter === 'FOOTBALL') && (
+      {showFootballSection && (
         <section
           className="px-4 space-y-3"
           aria-label="Upcoming Football Matches"
@@ -2233,9 +2248,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
       )}
 
       {/* SECTION 2: OFFICIAL FORMULA 1 APP CALENDAR UI, SEASON SWITCHER & WHITE TRACK MAPS */}
-      {(selectedTeamCode === 'CUSTOM'
-        ? customSports.includes('F1')
-        : sportFilter === 'ALL' || sportFilter === 'F1') && (
+      {showF1Section && (
         <section
           className="space-y-3.5"
           aria-label="Official Formula 1 Race Calendar"

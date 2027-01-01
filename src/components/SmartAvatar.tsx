@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MediaEntityType,
   getLocalDriverPhotoCandidates,
@@ -75,6 +75,7 @@ export const SmartAvatar: React.FC<SmartAvatarProps> = ({
   const candidatesKey = candidates.join('|');
   const [idx, setIdx] = useState<number>(0);
   const [loaded, setLoaded] = useState<boolean>(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     setIdx(0);
@@ -82,6 +83,16 @@ export const SmartAvatar: React.FC<SmartAvatarProps> = ({
   }, [candidatesKey]);
 
   const currentSrc = candidates[idx] || '';
+
+  // Immediately reveal browser-cached images so crests never stick at opacity-0 behind text monograms
+  useEffect(() => {
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      if (!onMinDimensionCheck || onMinDimensionCheck(el.naturalWidth)) {
+        setLoaded(true);
+      }
+    }
+  }, [currentSrc, onMinDimensionCheck]);
 
   const advanceCandidate = () => {
     setLoaded(false);
@@ -110,6 +121,7 @@ export const SmartAvatar: React.FC<SmartAvatarProps> = ({
     >
       {currentSrc ? (
         <img
+          ref={imgRef}
           key={currentSrc}
           src={currentSrc}
           alt={alt || name}
