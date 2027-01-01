@@ -11,7 +11,7 @@ export type ClashTypeMode =
   | 'FOOTBALL_VS_FOOTBALL'
   | 'FOOTBALL_VS_F1';
 export type AlarmSoundProfile = 'BROADCAST_CHIME' | 'F1_PIT_SIREN' | 'SILENT_HAPTIC';
-export type AlarmLeadTime = 0 | 15 | 30; // minutes before start
+export type AlarmLeadTime = 0 | 5 | 10 | 15 | 30 | 60; // minutes before start
 
 export interface FootballStandingRow {
   position: number;

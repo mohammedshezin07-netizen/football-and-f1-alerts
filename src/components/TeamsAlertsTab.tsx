@@ -34,6 +34,7 @@ import {
   calculateAlarmCountdown,
   generateGoogleCalendarUrl,
 } from '../utils/scheduleLogic';
+import { getPlatformAlarmLabels } from '../utils/platform';
 import { OfficialLogo } from './OfficialLogo';
 import { rankFuzzyItems } from '../utils/fuzzySearch';
 import {
@@ -674,8 +675,8 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
           <div className="divide-y divide-[#1E2028]">
             {armedAlarms.length === 0 ? (
               <div className="p-4 text-center text-xs text-[#8E95A5]">
-                No reminders set. Tap any match or Grand Prix card in the
-                Schedule to set a Samsung Clock reminder.
+                No reminders set. Tap any match or Grand Prix card in the{' '}
+                {getPlatformAlarmLabels().emptyHint}
               </div>
             ) : (
               armedAlarms.map((alarm) => {

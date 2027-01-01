@@ -69,6 +69,13 @@ import {
 } from './services/apiClient';
 import { playAlarmAudio } from './utils/soundEngine';
 import { TopUtilityBar } from './components/TopUtilityBar';
+import {
+  MasterClockPrefs,
+  MasterClockWidget,
+  loadMasterClockPrefs,
+  saveMasterClockPrefs,
+} from './components/MasterClockWidget';
+import { getPlatformAlarmLabels } from './utils/platform';
 import { ScheduleTab } from './components/ScheduleTab';
 import { LiveCenterTab } from './components/LiveCenterTab';
 import { StandingsTab } from './components/StandingsTab';
@@ -181,6 +188,13 @@ export default function App() {
     applyTheme(stored);
     return stored;
   });
+  const [masterClockPrefs, setMasterClockPrefs] = useState<MasterClockPrefs>(() =>
+    loadMasterClockPrefs()
+  );
+  const handleUpdateMasterClockPrefs = useCallback((next: MasterClockPrefs) => {
+    setMasterClockPrefs(next);
+    saveMasterClockPrefs(next);
+  }, []);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true
   );
@@ -720,15 +734,16 @@ export default function App() {
       return [alarm, ...prev];
     });
 
+    const labels = getPlatformAlarmLabels();
     setSamsungMatchAlarm({
       eventId: alarm.id,
       title: alarm.title,
       eventStartTimeISO: alarm.eventStartTimeISO,
-      leadTimeMinutes: alarm.leadTimeMinutes,
+      leadTimeMinutes: alarm.leadTimeMinutes ?? masterClockPrefs.defaultLeadMinutes,
     }).then((res) => {
       setPushBanner({
         sport: alarm.sport,
-        title: 'Samsung Clock Synchronized',
+        title: labels.syncedTitle,
         message: res.toastMessage,
         timestampIST: formatISTClock(),
       });
@@ -812,23 +827,27 @@ export default function App() {
         return [fbAlarm, fbAlarm2, ...filtered];
       });
 
+      const labels = getPlatformAlarmLabels();
       void setSamsungMatchAlarm({
         eventId: fbAlarm.id,
         title: fbAlarm.title,
         eventStartTimeISO: fbAlarm.eventStartTimeISO,
-        leadTimeMinutes: fbAlarm.leadTimeMinutes,
+        leadTimeMinutes: masterClockPrefs.defaultLeadMinutes,
       });
       void setSamsungMatchAlarm({
         eventId: fbAlarm2.id,
         title: fbAlarm2.title,
         eventStartTimeISO: fbAlarm2.eventStartTimeISO,
-        leadTimeMinutes: fbAlarm2.leadTimeMinutes,
+        leadTimeMinutes: masterClockPrefs.defaultLeadMinutes,
       });
 
       setPushBanner({
         sport: 'FOOTBALL',
-        title: 'Dual Match Clash Reminders Set',
-        message: `Samsung system alarms set for ${clash.footballInfo.homeCode} vs ${clash.footballInfo.awayCode} & ${clash.secondFootballInfo.homeCode} vs ${clash.secondFootballInfo.awayCode}.`,
+        title: labels.dualTitle,
+        message: labels.dualSetMessage(
+          `${clash.footballInfo.homeCode} vs ${clash.footballInfo.awayCode}`,
+          `${clash.secondFootballInfo.homeCode} vs ${clash.secondFootballInfo.awayCode}`
+        ),
         timestampIST: formatISTClock(),
       });
       return;
@@ -856,23 +875,27 @@ export default function App() {
       return [fbAlarm, f1Alarm, ...filtered];
     });
 
+    const labels = getPlatformAlarmLabels();
     void setSamsungMatchAlarm({
       eventId: fbAlarm.id,
       title: fbAlarm.title,
       eventStartTimeISO: fbAlarm.eventStartTimeISO,
-      leadTimeMinutes: fbAlarm.leadTimeMinutes,
+      leadTimeMinutes: masterClockPrefs.defaultLeadMinutes,
     });
     void setSamsungMatchAlarm({
       eventId: f1Alarm.id,
       title: f1Alarm.title,
       eventStartTimeISO: f1Alarm.eventStartTimeISO,
-      leadTimeMinutes: f1Alarm.leadTimeMinutes,
+      leadTimeMinutes: masterClockPrefs.defaultLeadMinutes,
     });
 
     setPushBanner({
       sport: 'F1',
-      title: 'Dual Clash Reminders Set',
-      message: `Samsung system alarms set for ${clash.footballInfo.homeCode} vs ${clash.footballInfo.awayCode} & ${clash.f1Info.grandPrixName}.`,
+      title: labels.dualTitle,
+      message: labels.dualSetMessage(
+        `${clash.footballInfo.homeCode} vs ${clash.footballInfo.awayCode}`,
+        clash.f1Info.grandPrixName
+      ),
       timestampIST: formatISTClock(),
     });
   };
@@ -880,10 +903,11 @@ export default function App() {
   const handleRemoveAlarm = (id: string) => {
     const existing = armedAlarms.find((a) => a.id === id);
     setArmedAlarms((prev) => prev.filter((a) => a.id !== id));
+    const labels = getPlatformAlarmLabels();
     cancelSamsungMatchAlarm(id).then((res) => {
       setPushBanner({
         sport: existing?.sport || 'FOOTBALL',
-        title: 'Samsung System Alarm Removed',
+        title: labels.removedTitle,
         message: res.toastMessage,
         timestampIST: formatISTClock(),
       });
@@ -1193,6 +1217,19 @@ export default function App() {
           onSelectTheme={handleSelectTheme}
           lastVerifiedIST={lastSyncedAtIST}
           onOpenInstallAndSyncModal={() => setShowInstallAndSyncModal(true)}
+          showClockRestoreButton={!masterClockPrefs.visible}
+          onShowClockWidget={() =>
+            handleUpdateMasterClockPrefs({ ...masterClockPrefs, visible: true })
+          }
+        />
+
+        {/* Customizable Master Clock Widget (iOS StandBy / Racing Telemetry / Compact Pill) */}
+        <MasterClockWidget
+          prefs={masterClockPrefs}
+          onUpdatePrefs={handleUpdateMasterClockPrefs}
+          matches={matches}
+          f1Weekends={f1Weekends}
+          followedTeamCodes={followedTeamCodes}
         />
 
         {/* In-App PWA Auto-Update Banner (appears when a new SW build is ready) */}

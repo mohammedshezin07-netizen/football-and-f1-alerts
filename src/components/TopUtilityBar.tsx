@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Eye, EyeOff, Palette, Share2, WifiOff, X } from 'lucide-react';
+import { Check, Clock, Eye, EyeOff, Palette, Share2, WifiOff, X } from 'lucide-react';
 import { subscribeRateLimitBanner } from '../services/apiClient';
 import { APP_THEMES, ThemeId } from '../utils/theme';
 
@@ -12,6 +12,8 @@ interface TopUtilityBarProps {
   onSelectTheme: (id: ThemeId) => void;
   lastVerifiedIST?: string;
   onOpenInstallAndSyncModal?: () => void;
+  showClockRestoreButton?: boolean;
+  onShowClockWidget?: () => void;
 }
 
 export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
@@ -21,6 +23,8 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
   themeId,
   onSelectTheme,
   onOpenInstallAndSyncModal,
+  showClockRestoreButton,
+  onShowClockWidget,
 }) => {
   const [rateLimitMessage, setRateLimitMessage] = useState<string | null>(null);
   const [themePickerOpen, setThemePickerOpen] = useState<boolean>(false);
@@ -71,6 +75,22 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0" ref={pickerRef}>
+          {showClockRestoreButton && onShowClockWidget && (
+            <button
+              type="button"
+              onClick={onShowClockWidget}
+              aria-label="Show Master Clock Widget"
+              title="Show Master Clock"
+              className="h-8 w-8 rounded-full flex items-center justify-center active:scale-[0.95] transition-all shrink-0 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                color: 'var(--accent-primary)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              <Clock className="w-3.5 h-3.5 stroke-[2]" />
+            </button>
+          )}
           {/* Spoiler-Free Toggle Pill */}
           <button
             type="button"

@@ -48,6 +48,7 @@ import {
   fetchF1SeasonCalendar,
 } from '../services/f1AutoSync';
 import { matchesFuzzy, rankFuzzyItems } from '../utils/fuzzySearch';
+import { getPlatformAlarmLabels, buildAppleShortcutsUrl } from '../utils/platform';
 import { OfficialLogo } from './OfficialLogo';
 import { TyreCompoundBadge, WhiteTrackMap } from './CircuitSvg';
 import { F1_LOGOS } from '../data/logos';
@@ -2462,39 +2463,73 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                         </div>
                       )}
 
-                      {matchActionTray === 'ALARM' && onToggleSamsungAlarm && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onToggleSamsungAlarm({
-                              id: selectedMatchModal.id,
-                              sport: 'FOOTBALL',
-                              title: `${selectedMatchModal.homeTeam.name} vs ${selectedMatchModal.awayTeam.name}`,
-                              subtitle: `${selectedMatchModal.competition} • ${selectedMatchModal.istDateLabel}`,
-                              eventStartTimeISO: selectedMatchModal.startTimeISO,
-                              istTimeLabel: formatSimpleCardTime(
-                                selectedMatchModal.istTimeLabel,
-                                selectedMatchModal.isTimeTBD
-                                  ? undefined
-                                  : selectedMatchModal.startTimeISO,
-                                selectedMatchModal.isTimeTBD
-                              ),
-                            })
-                          }
-                          className={`w-full min-h-[38px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                            isAlarmArmed(selectedMatchModal.id)
-                              ? 'bg-[#E10600]/15 border-[#E10600]/50 text-[#E10600]'
-                              : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                          }`}
-                        >
-                          <Clock className="w-3.5 h-3.5" />
-                          <span>
-                            {isAlarmArmed(selectedMatchModal.id)
-                              ? 'Remove Device Clock Alarm'
-                              : 'Sync to Samsung Clock'}
-                          </span>
-                        </button>
-                      )}
+                      {matchActionTray === 'ALARM' && onToggleSamsungAlarm && (() => {
+                        const platformLabels = getPlatformAlarmLabels();
+                        const armed = isAlarmArmed(selectedMatchModal.id);
+                        return (
+                          <div className="space-y-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (platformLabels.useAppleCalendarFlow) {
+                                  onExportSingleCalendarEvent({
+                                    id: selectedMatchModal.id,
+                                    sport: 'FOOTBALL',
+                                    title: `${selectedMatchModal.homeTeam.name} vs ${selectedMatchModal.awayTeam.name} (${selectedMatchModal.competition})`,
+                                    description: selectedMatchModal.competition,
+                                    location: [selectedMatchModal.venue, selectedMatchModal.city]
+                                      .filter(Boolean)
+                                      .join(', '),
+                                    startTimeISO: selectedMatchModal.startTimeISO,
+                                    durationMinutes: selectedMatchModal.durationMinutes,
+                                    mode: 'ICS',
+                                  });
+                                  return;
+                                }
+                                onToggleSamsungAlarm({
+                                  id: selectedMatchModal.id,
+                                  sport: 'FOOTBALL',
+                                  title: `${selectedMatchModal.homeTeam.name} vs ${selectedMatchModal.awayTeam.name}`,
+                                  subtitle: `${selectedMatchModal.competition} • ${selectedMatchModal.istDateLabel}`,
+                                  eventStartTimeISO: selectedMatchModal.startTimeISO,
+                                  istTimeLabel: formatSimpleCardTime(
+                                    selectedMatchModal.istTimeLabel,
+                                    selectedMatchModal.isTimeTBD
+                                      ? undefined
+                                      : selectedMatchModal.startTimeISO,
+                                    selectedMatchModal.isTimeTBD
+                                  ),
+                                });
+                              }}
+                              className={`w-full min-h-[38px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                                !platformLabels.useAppleCalendarFlow && armed
+                                  ? 'bg-[#E10600]/15 border-[#E10600]/50 text-[#E10600]'
+                                  : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                              }`}
+                            >
+                              <Clock className="w-3.5 h-3.5" />
+                              <span>
+                                {!platformLabels.useAppleCalendarFlow && armed
+                                  ? platformLabels.removeAction
+                                  : platformLabels.syncAction}
+                              </span>
+                            </button>
+
+                            {platformLabels.supportsShortcuts && (
+                              <a
+                                href={buildAppleShortcutsUrl(
+                                  'APEX Match Alert',
+                                  `${selectedMatchModal.homeTeam.name} vs ${selectedMatchModal.awayTeam.name} • ${selectedMatchModal.istDateLabel}`
+                                )}
+                                className="w-full min-h-[34px] px-3 py-1.5 rounded-xl border border-[#1E2028] bg-[#181A20] text-[#F8FAFC] text-[11px] font-semibold flex items-center justify-center gap-1.5"
+                              >
+                                <Bell className="w-3 h-3 text-amber-400" />
+                                <span>Trigger Apple Shortcuts Alert</span>
+                              </a>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
 

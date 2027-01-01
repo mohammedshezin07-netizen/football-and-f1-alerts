@@ -16,6 +16,7 @@
  */
 
 import { toStrictUTCDate } from './apiClient';
+import { detectPlatform, getPlatformAlarmLabels } from '../utils/platform';
 
 export const DEVICE_ALARMS_STORAGE_KEY = 'apex_pitch_device_alarms';
 
@@ -213,19 +214,20 @@ export async function setSamsungMatchAlarm(
   const label = `APEX // ${title}`;
 
   const plugin = getCapacitorAlarmPlugin();
-  let alarmId: string | number = `samsung-clk-${eventId}-${hour.toString().padStart(2, '0')}${minute
+  const { isIOS } = detectPlatform();
+  const labels = getPlatformAlarmLabels();
+  let alarmId: string | number = `${isIOS ? 'ios-alert' : 'device-clk'}-${eventId}-${hour.toString().padStart(2, '0')}${minute
     .toString()
     .padStart(2, '0')}`;
   let platform: 'capacitor-native' | 'web-synced' = 'web-synced';
 
   // Sub-24-Hour Native Clock Gatekeeper:
   // Android's ACTION_SET_ALARM intent only accepts `hour` and `minute` (no date/month/year).
-  // Only dispatch the native Clock intent immediately if the trigger time is within the next 24 hours.
-  // Alarms >24 hours in the future are persisted in localStorage and auto-dispatched when within 24h.
+  // Strictly NEVER dispatch Android SET_ALARM intents on iOS.
   const diffMs = triggerMs - Date.now();
   const isWithin24Hours = diffMs > 0 && diffMs <= 24 * 60 * 60 * 1000;
 
-  if (plugin && isWithin24Hours) {
+  if (!isIOS && plugin && isWithin24Hours) {
     try {
       // Step 1: Check and request exact alarm permissions
       if (typeof plugin.checkPermissions === 'function') {
@@ -286,9 +288,7 @@ export async function setSamsungMatchAlarm(
   saveStoredDeviceAlarms(currentMap);
 
   const leadSuffix = safeLeadMinutes > 0 ? ` (${safeLeadMinutes}m before start)` : '';
-  const toastMessage = isWithin24Hours
-    ? `Samsung system alarm set for ${istTimeFormatted} IST${leadSuffix}`
-    : `Samsung system alarm set for ${istTimeFormatted} IST${leadSuffix} (syncs to Clock within 24h)`;
+  const toastMessage = labels.setToast(istTimeFormatted, leadSuffix, isWithin24Hours);
   console.info(
     `[NativeAlarm] Created alarm [${alarmId}] -> "${label}" at ${hour
       .toString()
@@ -388,8 +388,8 @@ export async function cancelSamsungMatchAlarm(
     saveStoredDeviceAlarms(currentMap);
   }
 
-  const toastMessage = 'Samsung system alarm removed';
-  console.info(`[NativeAlarm] Removed Samsung Clock alarm for eventId=${eventId} (alarmId=${alarmId})`);
+  const toastMessage = getPlatformAlarmLabels().removedToast;
+  console.info(`[NativeAlarm] Removed alarm for eventId=${eventId} (alarmId=${alarmId})`);
 
   return {
     success: true,
