@@ -123,7 +123,7 @@ export const F1_LOGOS = {
   MCL: 'https://cdn.simpleicons.org/mclaren/FF8000',
   AMR: 'https://cdn.simpleicons.org/astonmartin/006F62',
   ALP: 'https://cdn.simpleicons.org/renault/0090FF',
-  HAA: 'https://cdn.simpleicons.org/f1/B6BABD',
+  HAA: 'https://media.formula1.com/image/upload/f_auto,c_limit,q_auto,w_256/content/dam/fom-website/2018-redesign-assets/team%20logos/haas',
   VCARB: 'https://cdn.simpleicons.org/redbull/6692FF',
   WIL: 'https://cdn.simpleicons.org/f1/64C4FF',
   SAU: 'https://cdn.simpleicons.org/audi/52E252',

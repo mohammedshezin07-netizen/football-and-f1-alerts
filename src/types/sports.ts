@@ -177,6 +177,7 @@ export interface F1DriverCareerStats {
   careerPoints: string | number;
   fastestLaps: number;
   grandsPrixEntered: number;
+  seasonYear?: number;
   seasonPosition: number;
   seasonPoints: number;
   seasonWins?: number;

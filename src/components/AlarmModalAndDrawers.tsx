@@ -543,12 +543,12 @@ export const DriverCareerProfileModal: React.FC<DriverCareerProfileModalProps> =
         </div>
 
         <div className="p-4 space-y-4">
-          {/* 1. CURRENT 2026 SEASON STATS */}
+          {/* 1. CURRENT / SELECTED SEASON STATS (NO TOP SPEED — ZERO FAKE 0 OR — STAT CARDS) */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-[#8E95A5] flex items-center gap-1.5">
                 <Trophy className="w-3.5 h-3.5 text-[#E10600]" />
-                <span>{new Date().getUTCFullYear()} Season Championship Standing</span>
+                <span>{liveStats.seasonYear || new Date().getUTCFullYear()} Season Championship Standing</span>
               </span>
               {isSyncingCareer && (
                 <span className="text-[10px] text-[#8E95A5] flex items-center gap-1">
@@ -558,72 +558,101 @@ export const DriverCareerProfileModal: React.FC<DriverCareerProfileModalProps> =
               )}
             </div>
 
-            <div className="grid grid-cols-4 gap-2 text-center tabular-nums">
-              <div className="p-2.5 rounded-xl bg-[#181A20] border border-[#1E2028]">
-                <div className="text-[10px] text-[#8E95A5] uppercase">Rank</div>
-                <div className="text-base font-bold text-[#F8FAFC]">
-                  {liveStats.seasonPosition > 0 ? `P${liveStats.seasonPosition}` : '—'}
-                </div>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[#181A20] border border-[#1E2028]">
-                <div className="text-[10px] text-[#8E95A5] uppercase">Points</div>
-                <div className="text-base font-bold text-[#E10600]">
-                  {liveStats.seasonPoints}
-                </div>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[#181A20] border border-[#1E2028]">
-                <div className="text-[10px] text-[#8E95A5] uppercase">
-                  Fastest Laps
-                </div>
-                <div className="text-base font-bold text-[#F8FAFC]">
-                  {liveStats.fastestLaps}
-                </div>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[#181A20] border border-[#1E2028]">
-                <div className="text-[10px] text-[#8E95A5] uppercase">
-                  Top Speed
-                </div>
-                <div className="text-base font-bold text-[#F8FAFC]">
-                  {liveStats.topSpeedKph > 0 ? liveStats.topSpeedKph : '—'}
-                </div>
-              </div>
-            </div>
+            {(() => {
+              const primaryCards: Array<{ label: string; value: string | number; colorClass: string }> = [];
+              if (liveStats.seasonPosition > 0) {
+                primaryCards.push({
+                  label: 'Rank',
+                  value: `P${liveStats.seasonPosition}`,
+                  colorClass: 'text-[#F8FAFC]',
+                });
+              }
+              primaryCards.push({
+                label: 'Points',
+                value: liveStats.seasonPoints,
+                colorClass: 'text-[#E10600]',
+              });
+              if ((liveStats.seasonWins ?? 0) > 0) {
+                primaryCards.push({
+                  label: 'Wins',
+                  value: liveStats.seasonWins ?? 0,
+                  colorClass: 'text-emerald-400',
+                });
+              }
+              if ((liveStats.seasonPodiums ?? 0) > 0) {
+                primaryCards.push({
+                  label: 'Podiums',
+                  value: liveStats.seasonPodiums ?? 0,
+                  colorClass: 'text-[#F8FAFC]',
+                });
+              }
+              if ((liveStats.seasonTop10s ?? 0) > 0) {
+                primaryCards.push({
+                  label: 'Top 10s',
+                  value: liveStats.seasonTop10s ?? 0,
+                  colorClass: 'text-amber-300',
+                });
+              }
+              if ((liveStats.fastestLaps ?? 0) > 0) {
+                primaryCards.push({
+                  label: 'Fastest Laps',
+                  value: liveStats.fastestLaps ?? 0,
+                  colorClass: 'text-[#F8FAFC]',
+                });
+              }
 
-            <div className="grid grid-cols-3 gap-2 text-center tabular-nums text-xs">
-              <div className="px-2.5 py-2 rounded-lg bg-[#181A20] border border-[#1E2028] flex flex-col items-center">
-                <span className="text-[9px] uppercase text-[#8E95A5]">Wins</span>
-                <span className="font-bold text-emerald-400">
-                  {liveStats.seasonWins ?? 0}
-                </span>
-              </div>
-              <div className="px-2.5 py-2 rounded-lg bg-[#181A20] border border-[#1E2028] flex flex-col items-center">
-                <span className="text-[9px] uppercase text-[#8E95A5]">Podiums</span>
-                <span className="font-bold text-[#F8FAFC]">
-                  {liveStats.seasonPodiums ?? 0}
-                </span>
-              </div>
-              <div className="px-2.5 py-2 rounded-lg bg-[#181A20] border border-[#1E2028] flex flex-col items-center">
-                <span className="text-[9px] uppercase text-[#8E95A5]">Top 10s</span>
-                <span className="font-bold text-amber-300">
-                  {liveStats.seasonTop10s ?? 0}
-                </span>
-              </div>
-            </div>
+              const colsClass =
+                primaryCards.length === 1
+                  ? 'grid-cols-1'
+                  : primaryCards.length === 2 || primaryCards.length === 4
+                  ? 'grid-cols-2'
+                  : 'grid-cols-3';
 
-            <div className="grid grid-cols-2 gap-2 text-center tabular-nums text-xs">
-              <div className="px-3 py-2 rounded-lg bg-[#181A20] border border-[#1E2028] flex items-center justify-between">
-                <span className="text-[#8E95A5]">Sprint Points</span>
-                <span className="font-bold text-[#F8FAFC]">
-                  {liveStats.sprintPoints ?? 0}
-                </span>
+              return (
+                <div className={`grid ${colsClass} gap-2 text-center tabular-nums`}>
+                  {primaryCards.map((card) => (
+                    <div
+                      key={card.label}
+                      className="p-2.5 rounded-xl bg-[#181A20] border border-[#1E2028]"
+                    >
+                      <div className="text-[10px] text-[#8E95A5] uppercase">
+                        {card.label}
+                      </div>
+                      <div className={`text-base font-bold ${card.colorClass}`}>
+                        {card.value}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+
+            {((liveStats.sprintPoints ?? 0) > 0 || (liveStats.dnfs ?? 0) > 0) && (
+              <div
+                className={`grid ${
+                  (liveStats.sprintPoints ?? 0) > 0 && (liveStats.dnfs ?? 0) > 0
+                    ? 'grid-cols-2'
+                    : 'grid-cols-1'
+                } gap-2 text-center tabular-nums text-xs`}
+              >
+                {(liveStats.sprintPoints ?? 0) > 0 && (
+                  <div className="px-3 py-2 rounded-lg bg-[#181A20] border border-[#1E2028] flex items-center justify-between">
+                    <span className="text-[#8E95A5]">Sprint Points</span>
+                    <span className="font-bold text-[#F8FAFC]">
+                      {liveStats.sprintPoints}
+                    </span>
+                  </div>
+                )}
+                {(liveStats.dnfs ?? 0) > 0 && (
+                  <div className="px-3 py-2 rounded-lg bg-[#181A20] border border-[#1E2028] flex items-center justify-between">
+                    <span className="text-[#8E95A5]">Season DNFs</span>
+                    <span className="font-bold text-[#F8FAFC]">
+                      {liveStats.dnfs}
+                    </span>
+                  </div>
+                )}
               </div>
-              <div className="px-3 py-2 rounded-lg bg-[#181A20] border border-[#1E2028] flex items-center justify-between">
-                <span className="text-[#8E95A5]">Season DNFs</span>
-                <span className="font-bold text-[#F8FAFC]">
-                  {liveStats.dnfs ?? 0}
-                </span>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* 2. ALL-TIME FORMULA 1 CAREER TOTALS */}

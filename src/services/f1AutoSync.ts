@@ -3060,6 +3060,7 @@ export async function syncF1RosterAndStandings(
       constructorLogo: row.constructorLogo || profile.constructorLogo,
       constructorColor: row.constructorColor || profile.constructorColor,
       headshotUrl: row.headshotUrl || profile.headshotUrl,
+      seasonYear: currentSeasonStandings.year,
       seasonPosition: row.position,
       seasonPoints: row.points,
       seasonWins: row.wins,

@@ -533,6 +533,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
           ? F1_LOGOS.CAD
           : row.constructorLogo || profile.constructorLogo,
       constructorColor: row.constructorColor || profile.constructorColor,
+      seasonYear: selectedF1Season,
       seasonPosition: row.position,
       seasonPoints: row.points,
       seasonWins: row.wins,
