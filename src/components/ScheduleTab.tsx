@@ -121,6 +121,8 @@ interface ScheduleTabProps {
   onUpdateClashSettings?: (
     updater: (prev: ClashDetectorSettings) => ClashDetectorSettings
   ) => void;
+  showClashDetector?: boolean;
+  quickClubCodes?: string[];
 }
 
 const SCHEDULE_FILTERS_STORAGE_KEY = 'apex_pitch_verified_v5_schedule_filters_v1';
@@ -186,6 +188,8 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
   onExportFullScheduleICS,
   clashSettings: externalClashSettings,
   onUpdateClashSettings,
+  showClashDetector = true,
+  quickClubCodes = [],
 }) => {
   const [initialFilters] = useState<PersistedScheduleFilters>(() => loadScheduleFilters());
   const [timeWindow, setTimeWindow] = useState<TimeWindow>('THIS_WEEK');
@@ -320,11 +324,39 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
         teamSearchQuery
       );
       if (customTeamCodes.length === 0) return base;
-      return base.filter(
-        (m) =>
-          customTeamCodes.includes(m.homeTeam.code) ||
-          customTeamCodes.includes(m.awayTeam.code)
+      const selectedCodesUpper = new Set(customTeamCodes.map((c) => c.toUpperCase()));
+      const selectedNormNames = new Set(
+        allTeams
+          .filter((t) => selectedCodesUpper.has(t.code.toUpperCase()))
+          .map((t) =>
+            (t.name || '')
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .toLowerCase()
+              .trim()
+          )
+          .filter(Boolean)
       );
+      return base.filter((m) => {
+        const hCode = (m.homeTeam.code || '').toUpperCase();
+        const aCode = (m.awayTeam.code || '').toUpperCase();
+        const hName = (m.homeTeam.name || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .trim();
+        const aName = (m.awayTeam.name || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .trim();
+        return (
+          selectedCodesUpper.has(hCode) ||
+          selectedCodesUpper.has(aCode) ||
+          selectedNormNames.has(hName) ||
+          selectedNormNames.has(aName)
+        );
+      });
     }
     return filterFootballMatches(
       matches,
@@ -336,6 +368,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
     );
   }, [
     matches,
+    allTeams,
     timeWindow,
     sportFilter,
     selectedTeamCode,
@@ -711,7 +744,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                 { id: 'PAST_RESULTS', label: 'Past' },
                 { id: 'THIS_WEEK', label: 'This Week' },
                 { id: 'NEXT_WEEK', label: 'Next Week' },
-                { id: 'ALL_UPCOMING', label: 'Full Matches' },
+                { id: 'ALL_UPCOMING', label: 'All' },
               ] as const
             ).map((tab) => {
               const active = timeWindow === tab.id;
@@ -829,9 +862,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                 type="button"
                 onClick={() => {
                   setSportFilter(sport.id);
-                  if (sport.id === 'F1') {
-                    setSelectedTeamCode('ALL_TEAMS');
-                  }
+                  setSelectedTeamCode('ALL_TEAMS');
                 }}
                 className={`min-h-[30px] px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 active:scale-[0.97] transition-all cursor-pointer ${
                   active
@@ -864,25 +895,20 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
             All Clubs
           </button>
 
-          {(
-            [
-              { code: 'MCI', label: 'Man City' },
-              { code: 'SAN', label: 'Santos' },
-              { code: 'KBFC', label: 'KBFC' },
-            ] as const
-          ).map((club) => {
-            const isSelected = selectedTeamCode === club.code;
-            const clubObj = allTeams.find((t) => t.code === club.code);
+          {quickClubCodes.map((code) => {
+            const clubObj = allTeams.find((t) => t.code === code && t.sport === 'FOOTBALL');
+            if (!clubObj) return null;
+            const isSelected = selectedTeamCode === clubObj.code;
             return (
               <button
-                key={club.code}
+                key={clubObj.code}
                 type="button"
-                data-testid={`quick-club-${club.code.toLowerCase()}`}
+                data-testid={`quick-club-${clubObj.code.toLowerCase()}`}
                 onClick={() => {
                   if (isSelected) {
                     setSelectedTeamCode('ALL_TEAMS');
                   } else {
-                    setSelectedTeamCode(club.code);
+                    setSelectedTeamCode(clubObj.code);
                     setSportFilter('FOOTBALL');
                   }
                 }}
@@ -893,15 +919,13 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                     : 'bg-[#181A20] text-[#F8FAFC] border border-[#1E2028] hover:border-[#8E95A5]/40'
                 }`}
               >
-                {clubObj?.logoUrl && (
-                  <OfficialLogo
-                    src={clubObj.logoUrl}
-                    alt={club.label}
-                    size="xs"
-                    fallbackCode={club.code}
-                  />
-                )}
-                <span>{club.label}</span>
+                <OfficialLogo
+                  src={clubObj.logoUrl}
+                  alt={clubObj.shortName}
+                  size="xs"
+                  fallbackCode={clubObj.code}
+                />
+                <span>{clubObj.shortName}</span>
               </button>
             );
           })}
@@ -1233,8 +1257,8 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
         </div>
       )}
 
-      {/* ADJUSTABLE CLASH DETECTOR & MANAGEMENT MODULE (Hidden on Past Results tab) */}
-      {timeWindow !== 'PAST_RESULTS' && (
+      {/* ADJUSTABLE CLASH DETECTOR (Visibility controlled cleanly from Settings) */}
+      {showClashDetector && timeWindow !== 'PAST_RESULTS' && (
         <section className="px-4" aria-label="Schedule Clash Detector">
           <div
             data-testid="clash-detector-banner"
@@ -1248,13 +1272,13 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                     <AlertTriangle className="w-3.5 h-3.5 stroke-[2]" />
                   </span>
                   <div className="min-w-0 flex-1 overflow-hidden">
-                    <div className="text-[11px] font-bold text-amber-400 flex items-center gap-1 truncate">
-                      <span className="truncate">CLASH DETECTOR</span>
+                    <div className="text-[11px] font-bold text-amber-400 flex items-center gap-1 whitespace-nowrap">
+                      <span className="shrink-0">CLASH</span>
                       <span className="shrink-0">•</span>
-                      <span className="shrink-0">
+                      <span className="shrink-0 tabular-nums">
                         {effectiveClashSettings.enabled
                           ? `${clashes.length} OVERLAPS`
-                          : 'PAUSED'}
+                          : 'OFF'}
                       </span>
                     </div>
                     <div className="text-[10px] text-[#8E95A5] truncate">
@@ -1931,7 +1955,9 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
       )}
 
       {/* SECTION 1: FOOTBALL FIXTURES (CLEAN 3-COLUMN APPLE SPORTS / FOTMOB LAYOUT) */}
-      {(sportFilter === 'ALL' || sportFilter === 'FOOTBALL') && (
+      {(selectedTeamCode === 'CUSTOM'
+        ? customSports.includes('FOOTBALL')
+        : sportFilter === 'ALL' || sportFilter === 'FOOTBALL') && (
         <section
           className="px-4 space-y-3"
           aria-label="Upcoming Football Matches"
@@ -1948,7 +1974,13 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
           {matchesByDate.length === 0 ? (
             <div className="bg-[#121316] rounded-xl p-4 border border-[#1E2028] text-center space-y-2">
               <p className="text-xs text-[#8E95A5] font-medium">
-                {timeWindow === 'THIS_WEEK'
+                {selectedTeamCode === 'CUSTOM'
+                  ? timeWindow === 'THIS_WEEK'
+                    ? 'No My Feed fixtures this week.'
+                    : timeWindow === 'NEXT_WEEK'
+                    ? 'No My Feed fixtures next week.'
+                    : 'No My Feed fixtures in this window.'
+                  : timeWindow === 'THIS_WEEK'
                   ? 'No fixtures scheduled for this week.'
                   : timeWindow === 'NEXT_WEEK'
                   ? 'No fixtures scheduled for next week.'
@@ -1960,7 +1992,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                   onClick={() => setTimeWindow('ALL_UPCOMING')}
                   className="px-3 py-1.5 rounded-lg bg-[#F8FAFC] text-[#0A0A0C] text-xs font-bold cursor-pointer"
                 >
-                  View Full Matches
+                  Switch to All
                 </button>
               )}
             </div>
@@ -2201,7 +2233,9 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
       )}
 
       {/* SECTION 2: OFFICIAL FORMULA 1 APP CALENDAR UI, SEASON SWITCHER & WHITE TRACK MAPS */}
-      {(sportFilter === 'ALL' || sportFilter === 'F1') && (
+      {(selectedTeamCode === 'CUSTOM'
+        ? customSports.includes('F1')
+        : sportFilter === 'ALL' || sportFilter === 'F1') && (
         <section
           className="space-y-3.5"
           aria-label="Official Formula 1 Race Calendar"

@@ -15,6 +15,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Settings,
   Shield,
   SlidersHorizontal,
   Trash2,
@@ -78,6 +79,10 @@ interface TeamsAlertsTabProps {
   onUpdateClashSettings?: (
     updater: (prev: ClashDetectorSettings) => ClashDetectorSettings
   ) => void;
+  showClashDetector?: boolean;
+  onToggleShowClashDetector?: () => void;
+  quickClubCodes?: string[];
+  onToggleQuickClubCode?: (code: string) => void;
 }
 
 export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
@@ -102,6 +107,10 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
   onForceRefreshCache,
   clashSettings,
   onUpdateClashSettings,
+  showClashDetector = true,
+  onToggleShowClashDetector,
+  quickClubCodes = [],
+  onToggleQuickClubCode,
 }) => {
   const [expandedSections, setExpandedSections] = useState<
     Record<ExpandableSectionId, boolean>
@@ -728,6 +737,92 @@ export const TeamsAlertsTab: React.FC<TeamsAlertsTabProps> = ({
           </div>
         </section>
       )}
+
+      {/* Compact Settings Controls: Clash Detector Visibility + Quick Club Shortcuts */}
+      <section
+        className="rounded-xl border border-[#1E2028] bg-[#121316] p-4 space-y-4"
+        aria-label="Schedule Display Settings"
+      >
+        <div className="flex items-center gap-2">
+          <Settings className="w-4 h-4 text-emerald-400 shrink-0" />
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#F8FAFC]">
+            Schedule Preferences
+          </h2>
+        </div>
+
+        {/* Show Clash Detector Toggle */}
+        {onToggleShowClashDetector && (
+          <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-xl bg-[#181A20] border border-[#1E2028]">
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[#F8FAFC]">
+                Show Clash Detector
+              </div>
+              <div className="text-[11px] text-[#8E95A5]">
+                Display overlapping fixture alerts on Schedule
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showClashDetector}
+              data-testid="settings-toggle-clash-detector"
+              onClick={onToggleShowClashDetector}
+              className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
+                showClashDetector ? 'bg-emerald-500' : 'bg-[#2E3442]'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                  showClashDetector ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+        )}
+
+        {/* Quick Club Shortcuts (Dynamically populated from followed/available clubs) */}
+        {onToggleQuickClubCode && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-[#F8FAFC]">
+                Quick Club Shortcuts
+              </span>
+              <span className="text-[10px] text-[#8E95A5] tabular-nums">
+                {quickClubCodes.length} pinned on Schedule bar
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5 max-h-[160px] overflow-y-auto pr-0.5">
+              {allTeams
+                .filter((t) => t.sport === 'FOOTBALL')
+                .map((club) => {
+                  const pinned = quickClubCodes.includes(club.code);
+                  return (
+                    <button
+                      key={club.code}
+                      type="button"
+                      onClick={() => onToggleQuickClubCode(club.code)}
+                      aria-pressed={pinned}
+                      className={`px-2.5 py-1.5 rounded-full text-[11px] font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                        pinned
+                          ? 'bg-emerald-500/20 border-emerald-500/50 text-[#F8FAFC]'
+                          : 'bg-[#181A20] border-[#1E2028] text-[#8E95A5] hover:text-[#F8FAFC]'
+                      }`}
+                    >
+                      <OfficialLogo
+                        src={club.logoUrl}
+                        alt={club.shortName}
+                        size="xs"
+                        fallbackCode={club.code}
+                      />
+                      <span>{club.shortName}</span>
+                      {pinned && <Check className="w-3 h-3 text-emerald-400 shrink-0" />}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* EXPANDED PANEL 4: CLASH DETECTOR MANAGEMENT */}
       {expandedSections.CLASH_DETECTOR &&

@@ -4,6 +4,7 @@ import {
   Bell,
   Calendar,
   Radio,
+  Settings,
   Trophy,
 } from 'lucide-react';
 import {
@@ -116,6 +117,8 @@ const STORAGE_KEYS = {
   FOOTBALL_STANDINGS_DATA: 'apex_pitch_verified_v5_football_standings_v16',
   F1_WEEKENDS_DATA: 'apex_pitch_verified_v5_f1_weekends_data_v16',
   CLASH_SETTINGS: 'apex_pitch_verified_v5_clash_settings',
+  SHOW_CLASH_DETECTOR: 'apex_pitch_verified_v5_show_clash_detector_v1',
+  QUICK_CLUB_CODES: 'apex_pitch_verified_v5_quick_clubs_v1',
 };
 
 // One-time cleanup of all legacy/unverified localStorage keys on module load
@@ -181,6 +184,57 @@ function writeStorage<T>(key: string, value: T): void {
 
 export default function App() {
   const { updateAvailable, applyUpdateNow } = usePWAInstall();
+  const [showClashDetector, setShowClashDetector] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEYS.SHOW_CLASH_DETECTOR);
+      if (raw === null) return true;
+      return JSON.parse(raw) !== false;
+    } catch {
+      return true;
+    }
+  });
+  const handleToggleShowClashDetector = useCallback(() => {
+    setShowClashDetector((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(STORAGE_KEYS.SHOW_CLASH_DETECTOR, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const [quickClubCodes, setQuickClubCodes] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEYS.QUICK_CLUB_CODES);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.filter((x): x is string => typeof x === 'string');
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return DEFAULT_FOLLOWED_TEAM_CODES.filter(
+      (c) => !['MER', 'RBR', 'FER', 'MCL', 'AMR', 'ALP', 'WIL', 'HAA', 'VCARB', 'SAU', 'CAD'].includes(c)
+    ).slice(0, 3);
+  });
+  const handleToggleQuickClubCode = useCallback((code: string) => {
+    setQuickClubCodes((prev) => {
+      const next = prev.includes(code)
+        ? prev.filter((c) => c !== code)
+        : [...prev, code];
+      try {
+        window.localStorage.setItem(STORAGE_KEYS.QUICK_CLUB_CODES, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
   const [activeTab, setActiveTab] = useState<ActiveTab>('SCHEDULE');
   const [showInstallAndSyncModal, setShowInstallAndSyncModal] = useState<boolean>(false);
   const [themeId, setThemeId] = useState<ThemeId>(() => {
@@ -1299,6 +1353,8 @@ export default function App() {
               onExportFullScheduleICS={handleExportFullScheduleICS}
               clashSettings={clashSettings}
               onUpdateClashSettings={setClashSettings}
+              showClashDetector={showClashDetector}
+              quickClubCodes={quickClubCodes}
             />
           )}
 
@@ -1380,6 +1436,10 @@ export default function App() {
               onForceRefreshCache={handleForceRefreshCache}
               clashSettings={clashSettings}
               onUpdateClashSettings={setClashSettings}
+              showClashDetector={showClashDetector}
+              onToggleShowClashDetector={handleToggleShowClashDetector}
+              quickClubCodes={quickClubCodes}
+              onToggleQuickClubCode={handleToggleQuickClubCode}
             />
           )}
         </main>
@@ -1531,7 +1591,7 @@ export default function App() {
                   activeTab === 'TEAMS_ALERTS' ? 'bg-amber-400/15 text-amber-400' : ''
                 }`}
               >
-                <Bell className="w-4 h-4 stroke-[2] shrink-0" />
+                <Settings className="w-4 h-4 stroke-[2] shrink-0" />
                 {armedAlarms.length > 0 && (
                   <span className="px-1 min-w-[14px] h-[14px] rounded-full bg-amber-400 text-[#0A0A0C] text-[8px] font-extrabold flex items-center justify-center absolute -top-0.5 right-0.5 tabular-nums">
                     {armedAlarms.length}
@@ -1543,7 +1603,7 @@ export default function App() {
                   activeTab === 'TEAMS_ALERTS' ? 'font-bold' : 'font-medium'
                 }`}
               >
-                My Teams
+                Settings
               </span>
             </button>
           </div>

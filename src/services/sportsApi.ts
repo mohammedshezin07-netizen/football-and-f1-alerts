@@ -3312,8 +3312,18 @@ async function fetchESPNLeagueScoreboard(
     const seenEventIds = new Set<string>();
     const allValidatedEvents: ESPNEventSchema[] = [];
     // Process daily live payloads FIRST so live scores/statuses always take priority over cached monthly entries
+    let discoveredLeagueLogo = '';
     for (const settled of [...dailyPayloads, ...monthlyPayloads]) {
       if (settled.status !== 'fulfilled' || !settled.value) continue;
+      if (!discoveredLeagueLogo) {
+        const lgLogo =
+          (settled.value as any)?.leagues?.[0]?.logos?.[0]?.href ||
+          (settled.value as any)?.leagues?.[0]?.logos?.[0]?.url ||
+          '';
+        if (typeof lgLogo === 'string' && lgLogo.startsWith('http')) {
+          discoveredLeagueLogo = lgLogo;
+        }
+      }
       const validated = validateESPNScoreboardSchema(settled.value, nowMs);
       if (!validated.valid || validated.events.length === 0) continue;
       for (const ev of validated.events) {
@@ -3424,7 +3434,7 @@ async function fetchESPNLeagueScoreboard(
         id: `espn-${ev.id}`,
         sport: 'FOOTBALL',
         competition: league.competitionName,
-        competitionLogo: league.competitionLogo,
+        competitionLogo: discoveredLeagueLogo || league.competitionLogo,
         matchweek: '',
         timeWindow: isCompleted ? 'PAST_RESULTS' : classifyTimeWindow(strictUTC, nowMs),
         homeTeam: {
